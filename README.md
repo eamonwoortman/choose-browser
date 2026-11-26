@@ -9,6 +9,14 @@
 - Remembers your last choice across launches and assigns it the **1** shortcut. Every link still prompts you to choose.
 - Offers an optional **Ctrl-click** shortcut and a **Choose Browser for Copied Link…** command.
 
+## Screenshots
+
+| Link picker | Setup window |
+| :---: | :---: |
+| <img src="docs/screenshots/picker.png" width="208" alt="Link picker for example.com with Work and Personal Chrome profiles, Firefox, and Discard"> | <img src="docs/screenshots/setup.png" width="390" alt="Choose Browser setup window with default browser and Ctrl-click controls"> |
+| **Remembered Discard** | **Menu bar shortcuts** |
+| <img src="docs/screenshots/discard.png" width="208" alt="Link picker with Discard checked and assigned the 1 shortcut"> | <img src="docs/screenshots/menu-bar.png" width="323" alt="Menu bar popup with setup, copied-link picker, and quit commands"> |
+
 ## Build and install
 
 Requires **macOS 13 or later** on Apple silicon or Intel, with Google Chrome or Firefox installed. Building from source requires Xcode or the Xcode Command Line Tools.
