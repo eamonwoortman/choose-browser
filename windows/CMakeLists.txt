@@ -13,6 +13,7 @@ add_link_options("$<$<CONFIG:Release>:/LTCG;/OPT:REF;/OPT:ICF>")
 
 add_library(ChooseBrowserCore STATIC
     src/text.cpp
+    src/url.cpp
 )
 target_include_directories(ChooseBrowserCore PUBLIC src)
 target_link_libraries(ChooseBrowserCore PUBLIC
