@@ -33,6 +33,7 @@ target_link_libraries(ChooseBrowserCore PUBLIC
 
 add_executable(ChooseBrowser WIN32
     src/main.cpp
+    src/app.cpp
     src/app.rc
     src/app.manifest
 )
