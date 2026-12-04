@@ -43,3 +43,69 @@ For links already inside a browser or another app, select **Enable Ctrl-Click…
 Choose Browser reads Chrome's profile names and stores your last choice locally. It keeps no link history and sends no telemetry. Accessibility access is used for the optional Ctrl-click shortcut. Web links received as the default browser work without that permission.
 
 Built with Swift and AppKit.
+
+---
+
+# Choose Browser for Windows
+
+**The same picker on Windows.** `ChooseBrowser.exe` is a small native Win32 tray app, written in C++ with no runtime or UI framework dependency. It registers itself as a web browser for the current user, shows a menu at the cursor whenever an app opens a link, and opens that link in a Chrome, Edge or Firefox profile of your choice.
+
+## Requirements
+
+- Windows 10 or 11, x64. Nothing needs installing: the C runtime is linked statically.
+- At least one of Google Chrome, Microsoft Edge or Firefox.
+- To build: Visual Studio 2022 (the C++ desktop workload) and CMake 3.20 or later.
+
+## Build
+
+```sh
+cmake -S windows -B windows/build -A x64
+cmake --build windows/build --config Release
+```
+
+This produces `windows/build/Release/ChooseBrowser.exe`. Run the unit tests with `ctest --test-dir windows/build -C Release`.
+
+## Install
+
+1. Copy `ChooseBrowser.exe` to a permanent folder of your choice and run it. No administrator rights are needed.
+2. On first run it registers itself for your user (under `HKCU`), adds a sign-in entry, shows a tray icon, and opens **Settings**.
+3. Click **Make Default Browser…** and choose **Choose Browser** in Windows Settings → Default apps.
+
+If you move the exe, start it once from the new location and it updates its registration. Use **Unregister** on the General tab, or run `ChooseBrowser.exe --unregister`, to remove every registry entry it wrote. Windows then asks which browser to use at the next link.
+
+## Use
+
+- Click a link in any app. The picker opens at the cursor, with your Chrome, Edge and Firefox profiles grouped by browser. Click a profile or press **1**–**9**.
+- The last browser you chose is moved to the top with a checkmark and the **1** shortcut. Every link still prompts you.
+- **Discard** closes the picker without opening the link and becomes your remembered **1** choice. **Esc** or a click outside dismisses the picker and keeps your previous choice.
+- Hold **Shift** while clicking a link to skip redirect rules and always show the picker.
+- Click the tray icon for **Settings**; right-click it for the shortcuts, **Choose Browser for Copied Link…** and **Quit**. The Profiles tab hides profiles from the picker.
+- Starting `ChooseBrowser.exe` again while it runs opens Settings in the running copy.
+
+## Redirect rules
+
+The Rules tab sends matching links straight to a browser profile (or discards them) without showing the picker. Rules are checked in list order and the first match wins. A matching rule does not change your remembered choice.
+
+A rule can combine these conditions, and all enabled ones must match:
+
+- **URL**: an exact host, a wildcard such as `*.google.com/*`, or a regular expression.
+- **Source app**: the program that opened the link, such as `slack.exe`.
+- **Window title**: a substring of the opening app's window title, such as a Slack workspace name.
+
+If a rule's target is missing or hidden, the picker is shown and the rule is flagged in Settings. The **Last link** line on the Rules tab shows the app and title detected for the most recent link, to help you write app and title rules. It is kept in memory only.
+
+## Ctrl-click
+
+Select **Enable Ctrl-Click** on the General tab, then hold **Ctrl** and left-click a link in a browser or another app to pick where it opens. The feature reads the link through Windows UI Automation, so it only works where the app exposes the link address. It installs a low-level mouse hook, and only while enabled; nothing runs when it is off. If you get the app's own menu or a normal Ctrl-click, copy the link address and use **Choose Browser for Copied Link…**.
+
+## Privacy
+
+Choose Browser reads Chrome and Edge profile names and Firefox's `profiles.ini`, and stores its settings and your last choice in `%APPDATA%\Choose Browser\settings.json`. It keeps no link history and sends no telemetry. It never writes the link's source app or title to disk. The Ctrl-click mouse hook looks at a click only to decide whether it landed on a link.
+
+## Limitations
+
+- **Source app and title detection is best effort.** It uses the program that launched Choose Browser. Links routed through a broker (Store apps), through `explorer.exe`, or from an app that exits at once can have an unknown source, and app and title rules never match an unknown source. Links from **Choose Browser for Copied Link…** chosen from the tray usually have an unknown source.
+- **Ctrl-click** does nothing over windows running as administrator. A Ctrl-click that is not on a link is delayed by up to 200 ms. The first Ctrl-click in a Chromium browser after it starts may miss the link while the browser builds its accessibility tree; use the copied-link command in that case.
+- Only Firefox profiles listed in `profiles.ini` are found. Profiles made only with Firefox's newer profile manager may not appear.
+- The picker follows the system dark theme through an undocumented Windows call; if that is unavailable the menu stays light. Settings controls always use the light theme.
+- Unverified on this build: Make Default Browser on Windows 10, Slack, Teams, Outlook and Windows Terminal source detection, Firefox profile launch when other profiles are running, and Ctrl-click in each browser. See the QA checklist in the project spec.

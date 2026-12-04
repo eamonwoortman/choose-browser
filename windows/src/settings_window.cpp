@@ -641,6 +641,7 @@ INT_PTR CALLBACK MainProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
         g_dests.shrink_to_fit();
         g_profileIds.clear();
         g_profileIds.shrink_to_fit();
+        SetProcessWorkingSetSize(GetCurrentProcess(), static_cast<SIZE_T>(-1), static_cast<SIZE_T>(-1));
         return TRUE;
     }
     return FALSE;
