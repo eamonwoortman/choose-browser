@@ -15,6 +15,7 @@ add_library(ChooseBrowserCore STATIC
     src/text.cpp
     src/url.cpp
     src/json.cpp
+    src/chromium_profiles.cpp
 )
 target_include_directories(ChooseBrowserCore PUBLIC src)
 target_link_libraries(ChooseBrowserCore PUBLIC
