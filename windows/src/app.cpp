@@ -8,6 +8,7 @@
 #include "picker_model.h"
 #include "registration.h"
 #include "rules.h"
+#include "tray.h"
 #include "url.h"
 
 namespace {
@@ -113,6 +114,8 @@ void Drain()
 
 LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
 {
+    LRESULT trayResult = 0;
+    if (TrayHandleMessage(hwnd, msg, wParam, lParam, &trayResult)) return trayResult;
     switch (msg) {
     case WM_COPYDATA: {
         if (hwnd != g_receiver) break;
@@ -204,6 +207,7 @@ bool AppInit(HINSTANCE instance, const AppOptions& options)
         if (!g_receiver) return false;
         ChangeWindowMessageFilterEx(g_receiver, WM_COPYDATA, MSGFLT_ALLOW, nullptr);
 
+        TrayAdd(g_hidden);
         g_firstRun = !g_load.corrupt && !g_settings.didShowSetup;
         ApplyRegistration();
         if (g_firstRun && !options.background) OpenSettings();
@@ -231,6 +235,7 @@ int AppRun()
 
 void AppShutdown()
 {
+    TrayRemove();
     if (g_receiver) DestroyWindow(g_receiver);
     if (g_hidden) DestroyWindow(g_hidden);
     g_receiver = g_hidden = nullptr;
