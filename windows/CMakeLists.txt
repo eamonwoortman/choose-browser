@@ -20,6 +20,7 @@ add_library(ChooseBrowserCore STATIC
     src/browsers.cpp
     src/picker_model.cpp
     src/rules.cpp
+    src/ipc.cpp
 )
 target_include_directories(ChooseBrowserCore PUBLIC src)
 target_link_libraries(ChooseBrowserCore PUBLIC
