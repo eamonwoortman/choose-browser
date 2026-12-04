@@ -1,2 +1,20 @@
 #pragma once
 #define IDI_APP 1
+
+#define IDD_SETTINGS 100
+#define IDD_PAGE_GENERAL 101
+#define IDD_PAGE_PROFILES 102
+
+#define IDC_TABS 200
+#define IDC_CLOSE 201
+
+#define IDC_STATUS 210
+#define IDC_MAKE_DEFAULT 211
+#define IDC_REGISTER 212
+#define IDC_NOTE 213
+#define IDC_START_SIGNIN 214
+#define IDC_COPIED_LINK 215
+#define IDC_QUIT 216
+
+#define IDC_PROFILES_HELP 220
+#define IDC_PROFILES 221

@@ -35,6 +35,7 @@ add_executable(ChooseBrowser WIN32
     src/main.cpp
     src/app.cpp
     src/tray.cpp
+    src/settings_window.cpp
     src/app.rc
     src/app.manifest
 )

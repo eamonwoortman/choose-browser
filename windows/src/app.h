@@ -40,5 +40,3 @@ bool AppIsFirstRun();
 
 void AppShowMessage(const wchar_t* title, const wchar_t* text, UINT icon = MB_ICONWARNING);
 
-// Hook for the Settings window; a no-op until that window exists.
-void OpenSettings();

@@ -8,6 +8,7 @@
 #include "picker_model.h"
 #include "registration.h"
 #include "rules.h"
+#include "settings_window.h"
 #include "tray.h"
 #include "url.h"
 
@@ -227,6 +228,7 @@ int AppRun()
 {
     MSG msg;
     while (GetMessageW(&msg, nullptr, 0, 0) > 0) {
+        if (SettingsWindowTranslate(&msg)) continue;
         TranslateMessage(&msg);
         DispatchMessageW(&msg);
     }
@@ -235,6 +237,7 @@ int AppRun()
 
 void AppShutdown()
 {
+    CloseSettingsWindow();
     TrayRemove();
     if (g_receiver) DestroyWindow(g_receiver);
     if (g_hidden) DestroyWindow(g_hidden);
@@ -257,4 +260,3 @@ void AppShowMessage(const wchar_t* title, const wchar_t* text, UINT icon)
     MessageBoxW(g_hidden, text, title, MB_OK | icon | MB_SETFOREGROUND | MB_TOPMOST);
 }
 
-void OpenSettings() {}

@@ -9,6 +9,7 @@
 
 #include "app.h"
 #include "resource.h"
+#include "settings_window.h"
 #include "source_app.h"
 #include "theme.h"
 #include "url.h"
@@ -133,6 +134,8 @@ void ShowMenu(HWND hwnd, POINT pt, HWND foreground)
 }
 
 }  // namespace
+
+void TrayChooseCopiedLink(HWND foreground) { ChooseForCopiedLink(foreground); }
 
 bool TrayAdd(HWND owner)
 {
