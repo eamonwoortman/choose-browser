@@ -23,6 +23,7 @@ add_library(ChooseBrowserCore STATIC
     src/ipc.cpp
     src/settings.cpp
     src/registration.cpp
+    src/source_app.cpp
 )
 target_include_directories(ChooseBrowserCore PUBLIC src)
 target_link_libraries(ChooseBrowserCore PUBLIC
