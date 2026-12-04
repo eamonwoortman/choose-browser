@@ -1,0 +1,22 @@
+#pragma once
+#include <windows.h>
+
+#include <vector>
+
+#include "browsers.h"
+#include "picker_model.h"
+
+enum class PickerOutcome { Destination, Discard, Dismissed };
+
+struct PickerResult {
+    PickerOutcome outcome = PickerOutcome::Dismissed;
+    int destIndex = -1;  // index into the destinations when outcome is Destination
+};
+
+// Renders the model into a popup menu at pt (screen coordinates) and runs it (spec 7.2).
+// owner must be a real top-level window whose WndProc forwards WM_MENUCHAR to HandlePickerMenuChar.
+PickerResult ShowPicker(HWND owner, const std::vector<PickerRow>& model, const std::vector<Destination>& destinations,
+                        POINT pt);
+
+// WM_MENUCHAR handler: digits 1-9 execute the row carrying that key. Returns the value for the WndProc to return.
+LRESULT HandlePickerMenuChar(WPARAM wParam, LPARAM lParam);

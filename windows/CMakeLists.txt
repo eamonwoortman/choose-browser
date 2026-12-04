@@ -24,6 +24,8 @@ add_library(ChooseBrowserCore STATIC
     src/settings.cpp
     src/registration.cpp
     src/source_app.cpp
+    src/theme.cpp
+    src/picker.cpp
 )
 target_include_directories(ChooseBrowserCore PUBLIC src)
 target_link_libraries(ChooseBrowserCore PUBLIC
