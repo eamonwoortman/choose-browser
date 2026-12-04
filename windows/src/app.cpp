@@ -4,6 +4,7 @@
 #include <memory>
 
 #include "browsers.h"
+#include "ctrl_click.h"
 #include "picker.h"
 #include "picker_model.h"
 #include "registration.h"
@@ -211,6 +212,7 @@ bool AppInit(HINSTANCE instance, const AppOptions& options)
         TrayAdd(g_hidden);
         g_firstRun = !g_load.corrupt && !g_settings.didShowSetup;
         ApplyRegistration();
+        if (g_settings.ctrlClick) AppSetCtrlClick(true);
         if (g_firstRun && !options.background) OpenSettings();
     }
     return true;
@@ -237,6 +239,7 @@ int AppRun()
 
 void AppShutdown()
 {
+    CtrlClickDisable();
     CloseSettingsWindow();
     TrayRemove();
     if (g_receiver) DestroyWindow(g_receiver);
@@ -254,6 +257,33 @@ bool AppSaveSettings() { return SaveSettings(g_settingsPath, g_settings); }
 const LoadResult& AppLoadResult() { return g_load; }
 const LastLink& AppLastLink() { return g_last; }
 bool AppIsFirstRun() { return g_firstRun; }
+
+bool AppSetCtrlClick(bool enabled)
+{
+    if (enabled) {
+        DWORD error = 0;
+        if (!CtrlClickEnable(&error)) {
+            g_settings.ctrlClick = false;
+            AppSaveSettings();
+            wchar_t* system = nullptr;
+            FormatMessageW(FORMAT_MESSAGE_ALLOCATE_BUFFER | FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS,
+                           nullptr, error, 0, reinterpret_cast<wchar_t*>(&system), 0, nullptr);
+            std::wstring text = L"Ctrl-click could not be enabled.";
+            if (system) {
+                text += L"\n\n";
+                text += system;
+                LocalFree(system);
+            }
+            AppShowMessage(L"Ctrl-click could not be enabled", text.c_str());
+            return false;
+        }
+    } else {
+        CtrlClickDisable();
+    }
+    g_settings.ctrlClick = enabled;
+    AppSaveSettings();
+    return true;
+}
 
 void AppShowMessage(const wchar_t* title, const wchar_t* text, UINT icon)
 {

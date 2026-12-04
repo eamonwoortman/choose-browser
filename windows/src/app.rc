@@ -50,8 +50,10 @@ BEGIN
     PUSHBUTTON "Unregister", IDC_REGISTER, 124, 24, 70, 14
     LTEXT "", IDC_NOTE, 8, 42, 264, 18
     AUTOCHECKBOX "Start at sign-in", IDC_START_SIGNIN, 8, 66, 200, 10
-    PUSHBUTTON "Choose Browser for Copied Link", IDC_COPIED_LINK, 8, 88, 140, 14
-    PUSHBUTTON "Quit Choose Browser", IDC_QUIT, 8, 108, 110, 14
+    AUTOCHECKBOX "Enable Ctrl-Click", IDC_CTRL_CLICK, 8, 82, 200, 10
+    LTEXT "Hold Ctrl and left-click a link to choose its browser. This replaces the browser's own Ctrl-click 'open in new tab'. Doesn't work in apps running as administrator.", IDC_CTRL_NOTE, 20, 94, 252, 26
+    PUSHBUTTON "Choose Browser for Copied Link", IDC_COPIED_LINK, 8, 128, 140, 14
+    PUSHBUTTON "Quit Choose Browser", IDC_QUIT, 8, 148, 110, 14
 END
 
 IDD_PAGE_PROFILES DIALOGEX 0, 0, 280, 170

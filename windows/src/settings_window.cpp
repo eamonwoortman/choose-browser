@@ -55,6 +55,7 @@ void RefreshGeneral()
     CheckDlgButton(g_general, IDC_START_SIGNIN, AppSettings().startAtSignIn ? BST_CHECKED : BST_UNCHECKED);
     EnableWindow(GetDlgItem(g_general, IDC_MAKE_DEFAULT), registered && !isDefault);
     EnableWindow(GetDlgItem(g_general, IDC_START_SIGNIN), registered);
+    CheckDlgButton(g_general, IDC_CTRL_CLICK, AppSettings().ctrlClick ? BST_CHECKED : BST_UNCHECKED);
 }
 
 void ToggleRegistration()
@@ -91,6 +92,13 @@ void ToggleStartAtSignIn()
     AppSaveSettings();
 }
 
+void ToggleCtrlClick()
+{
+    const bool on = IsDlgButtonChecked(g_general, IDC_CTRL_CLICK) == BST_CHECKED;
+    AppSetCtrlClick(on);
+    RefreshGeneral();
+}
+
 INT_PTR CALLBACK GeneralProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM)
 {
     switch (msg) {
@@ -109,6 +117,7 @@ INT_PTR CALLBACK GeneralProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM)
         case IDC_MAKE_DEFAULT: OpenDefaultAppsSettings(); break;
         case IDC_REGISTER: ToggleRegistration(); break;
         case IDC_START_SIGNIN: ToggleStartAtSignIn(); break;
+        case IDC_CTRL_CLICK: ToggleCtrlClick(); break;
         case IDC_COPIED_LINK: TrayChooseCopiedLink(GetForegroundWindow()); break;
         case IDC_QUIT: AppQuit(); break;
         }

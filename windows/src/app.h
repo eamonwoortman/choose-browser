@@ -38,5 +38,9 @@ const LoadResult& AppLoadResult();
 const LastLink& AppLastLink();
 bool AppIsFirstRun();
 
+// Turns the Ctrl-click hook on or off and saves the setting. When the hook cannot be installed an error box is
+// shown, the setting stays off and false is returned.
+bool AppSetCtrlClick(bool enabled);
+
 void AppShowMessage(const wchar_t* title, const wchar_t* text, UINT icon = MB_ICONWARNING);
 
