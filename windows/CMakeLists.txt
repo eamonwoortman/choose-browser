@@ -18,6 +18,7 @@ add_library(ChooseBrowserCore STATIC
     src/chromium_profiles.cpp
     src/firefox_profiles.cpp
     src/browsers.cpp
+    src/picker_model.cpp
 )
 target_include_directories(ChooseBrowserCore PUBLIC src)
 target_link_libraries(ChooseBrowserCore PUBLIC
