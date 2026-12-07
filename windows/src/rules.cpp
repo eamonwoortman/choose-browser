@@ -61,6 +61,7 @@ bool UrlWildcardMatches(const std::wstring& pattern, const WebUrl& url)
     std::wstring full = Fold(url.full);
     std::wstring_view target = full;
     std::wstring schemeless;
+    bool hasNormalized = false;
     if (p.find(L"://") == std::wstring::npos) {
         size_t s = target.find(L"://");
         if (s != std::wstring_view::npos) target.remove_prefix(s + 3);
@@ -69,12 +70,14 @@ bool UrlWildcardMatches(const std::wstring& pattern, const WebUrl& url)
             schemeless.assign(target.substr(0, authEnd));
             schemeless += L'/';
             if (authEnd != std::wstring_view::npos) schemeless.append(target.substr(authEnd));
-            target = schemeless;
+            hasNormalized = true;
         }
     }
-    if (FoldedWildcard(p, target)) return true;
-    if (p.size() > 2 && p[0] == L'*' && p[1] == L'.') return FoldedWildcard(std::wstring_view(p).substr(2), target);
-    return false;
+    auto matches = [&](std::wstring_view t) {
+        if (FoldedWildcard(p, t)) return true;
+        return p.size() > 2 && p[0] == L'*' && p[1] == L'.' && FoldedWildcard(std::wstring_view(p).substr(2), t);
+    };
+    return matches(target) || (hasNormalized && matches(schemeless));
 }
 
 bool ContainsAny(std::wstring_view s, std::wstring_view chars)
