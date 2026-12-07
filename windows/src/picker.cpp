@@ -17,6 +17,9 @@ constexpr UINT kDestinationBase = 1000;
 constexpr UINT kDiscardCommand = 900;
 constexpr UINT kAlwaysBase = 3000;  // + destIndex * kAlwaysStride + AlwaysKind
 constexpr UINT kAlwaysStride = 16;
+constexpr UINT_PTR kHoldTimerId = 0x4B48;
+constexpr UINT kHoldMs = 400;
+constexpr wchar_t kOpenSentinel = 0xE000;  // private-use WM_CHAR that makes WM_MENUCHAR open a row's sub menu
 
 struct KeyPosition {
     int key;
@@ -30,7 +33,24 @@ struct SubMenu {
     std::vector<std::pair<wchar_t, bool>> letters;  // per position: upper-case letter (0 for the separator), enabled
 };
 
+struct RowInfo {
+    int destIndex;
+    bool hasSubmenu;
+};
+
 HMENU g_menu = nullptr;
+HWND g_owner = nullptr;
+std::vector<RowInfo> g_rowInfo;  // per main-menu position
+int g_pendingKey = 0;            // digit currently down on a row with a sub menu (0 = none)
+int g_pendingPosition = -1;
+bool g_holdFired = false;
+int g_openPosition = -1;    // row to open on the sentinel character
+bool g_openRetried = false;  // the sentinel already went round once after closing an open sub menu
+HMENU g_selMenu = nullptr;  // last WM_MENUSELECT
+UINT g_selIndex = 0;
+UINT g_selFlags = 0;
+int g_clickRow = -1;  // main-menu row whose button-down was swallowed
+UINT g_clickUp = 0;   // the matching button-up message
 std::vector<KeyPosition> g_keys;
 std::vector<SubMenu> g_subMenus;
 int g_onceDest = -1;  // set when a digit chose a row with a sub menu: open once, no rule
@@ -117,6 +137,127 @@ LRESULT CALLBACK MenuCreateHook(int code, WPARAM wParam, LPARAM lParam)
         wchar_t cls[16]{};
         if (cwp->message == WM_CREATE && GetClassNameW(cwp->hwnd, cls, 16) && wcscmp(cls, L"#32768") == 0)
             SetWindowSubclass(cwp->hwnd, MenuFrameProc, 1, 0);
+    }
+    return CallNextHookEx(nullptr, code, wParam, lParam);
+}
+
+int DigitOfKey(WPARAM vk)
+{
+    if (vk >= '1' && vk <= '9') return static_cast<int>(vk - '0');
+    if (vk >= VK_NUMPAD1 && vk <= VK_NUMPAD9) return static_cast<int>(vk - VK_NUMPAD0);
+    return 0;
+}
+
+const KeyPosition* SubmenuKeyFor(int digit)
+{
+    for (const KeyPosition& k : g_keys)
+        if (k.key == digit && k.hasSubmenu) return &k;
+    return nullptr;
+}
+
+void ResetPending()
+{
+    if (g_owner) KillTimer(g_owner, kHoldTimerId);
+    g_pendingKey = 0;
+    g_pendingPosition = -1;
+    g_holdFired = false;
+}
+
+void OpenOnce(int destIndex)
+{
+    g_onceDest = destIndex;
+    EndMenu();
+}
+
+void CALLBACK HoldTimerProc(HWND hwnd, UINT, UINT_PTR id, DWORD)
+{
+    KillTimer(hwnd, id);
+    if (g_pendingKey == 0 || g_holdFired) return;
+    g_holdFired = true;
+    g_openPosition = g_pendingPosition;
+    g_openRetried = false;
+    PostMessageW(g_owner, WM_CHAR, kOpenSentinel, 0);
+}
+
+// Main-menu row under a screen point, or -1. rightEdge receives the row's right edge.
+int MainRowAt(POINT pt, LONG* rightEdge)
+{
+    if (!g_menu) return -1;
+    const int index = MenuItemFromPoint(nullptr, g_menu, pt);
+    if (index < 0 || index >= static_cast<int>(g_rowInfo.size())) return -1;
+    RECT rc{};
+    if (!GetMenuItemRect(nullptr, g_menu, static_cast<UINT>(index), &rc) || !PtInRect(&rc, pt)) return -1;
+    if (rightEdge) *rightEdge = rc.right;
+    return index;
+}
+
+// Menu-loop input (spec 5.5): taps open once, holds open the sub menu, clicks and Enter open once.
+LRESULT CALLBACK MenuMsgFilter(int code, WPARAM wParam, LPARAM lParam)
+{
+    if (code == MSGF_MENU && g_menu) {
+        const MSG* msg = reinterpret_cast<const MSG*>(lParam);
+        switch (msg->message) {
+        case WM_KEYDOWN:
+        case WM_SYSKEYDOWN: {
+            if (const int digit = DigitOfKey(msg->wParam)) {
+                if (const KeyPosition* k = SubmenuKeyFor(digit)) {
+                    const bool repeat = (msg->lParam & (1 << 30)) != 0;
+                    if (!repeat && g_pendingKey == 0) {
+                        g_pendingKey = digit;
+                        g_pendingPosition = k->position;
+                        g_holdFired = false;
+                        SetTimer(g_owner, kHoldTimerId, kHoldMs, HoldTimerProc);
+                    }
+                    return 1;
+                }
+            } else if (msg->wParam == VK_ESCAPE && g_pendingKey != 0) {
+                ResetPending();
+            } else if (msg->wParam == VK_RETURN && g_selMenu == g_menu && (g_selFlags & MF_POPUP) &&
+                       g_selIndex < g_rowInfo.size() && g_rowInfo[g_selIndex].hasSubmenu) {
+                OpenOnce(g_rowInfo[g_selIndex].destIndex);
+                return 1;
+            }
+            break;
+        }
+        case WM_KEYUP:
+        case WM_SYSKEYUP: {
+            const int digit = DigitOfKey(msg->wParam);
+            if (digit && digit == g_pendingKey) {
+                const bool fired = g_holdFired;
+                const int position = g_pendingPosition;
+                ResetPending();
+                if (!fired && position >= 0 && position < static_cast<int>(g_rowInfo.size()))
+                    OpenOnce(g_rowInfo[position].destIndex);
+                return 1;
+            }
+            if (digit && SubmenuKeyFor(digit)) return 1;
+            break;
+        }
+        case WM_CHAR:
+            if (msg->wParam >= L'1' && msg->wParam <= L'9' && SubmenuKeyFor(static_cast<int>(msg->wParam - L'0')))
+                return 1;
+            break;
+        case WM_LBUTTONDOWN:
+        case WM_RBUTTONDOWN: {
+            LONG right = 0;
+            const int row = MainRowAt(msg->pt, &right);
+            if (row >= 0 && g_rowInfo[row].hasSubmenu && msg->pt.x < right - Scaled(28)) {
+                g_clickRow = row;
+                g_clickUp = msg->message == WM_LBUTTONDOWN ? WM_LBUTTONUP : WM_RBUTTONUP;
+                return 1;
+            }
+            break;
+        }
+        case WM_LBUTTONUP:
+        case WM_RBUTTONUP:
+            if (g_clickRow >= 0 && msg->message == g_clickUp) {
+                const int row = g_clickRow;
+                g_clickRow = -1;
+                if (MainRowAt(msg->pt, nullptr) == row) OpenOnce(g_rowInfo[row].destIndex);
+                return 1;
+            }
+            break;
+        }
     }
     return CallNextHookEx(nullptr, code, wParam, lParam);
 }
@@ -277,26 +418,41 @@ PickerResult ShowPicker(HWND owner, const std::vector<PickerRow>& model, const s
     g_rows.clear();
     g_subMenus.clear();
     g_onceDest = -1;
+    g_rowInfo.clear();
+    g_owner = owner;
+    ResetPending();
+    g_openPosition = -1;
+    g_selMenu = nullptr;
+    g_selIndex = g_selFlags = 0;
+    g_clickRow = -1;
     int position = 0;
     for (const PickerRow& row : model) {
         AddRow(menu, row, destinations, position, options, back);
         if (row.key > 0) g_keys.push_back({row.key, position, row.destIndex, row.hasSubmenu});
+        g_rowInfo.push_back({row.destIndex, row.hasSubmenu});
         ++position;
     }
     g_menu = menu;
 
     HHOOK hook = SetWindowsHookExW(WH_CALLWNDPROC, MenuCreateHook, nullptr, GetCurrentThreadId());
+    HHOOK filter = SetWindowsHookExW(WH_MSGFILTER, MenuMsgFilter, nullptr, GetCurrentThreadId());
     SetForegroundWindow(owner);
     const UINT cmd = static_cast<UINT>(TrackPopupMenuEx(
         menu, TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_LEFTALIGN | TPM_TOPALIGN, pt.x, pt.y, owner, nullptr));
     PostMessageW(owner, WM_NULL, 0, 0);
     if (hook) UnhookWindowsHookEx(hook);
+    if (filter) UnhookWindowsHookEx(filter);
+    ResetPending();
 
     const int onceDest = g_onceDest;
     g_menu = nullptr;
     g_keys.clear();
+    g_rowInfo.clear();
     g_subMenus.clear();
     g_onceDest = -1;
+    g_openPosition = -1;
+    g_owner = nullptr;
+    g_selMenu = nullptr;
     DestroyMenu(menu);
     g_rows.clear();
     DeleteObject(back);
@@ -324,17 +480,31 @@ PickerResult ShowPicker(HWND owner, const std::vector<PickerRow>& model, const s
 LRESULT HandlePickerMenuChar(WPARAM wParam, LPARAM lParam)
 {
     const HMENU menu = reinterpret_cast<HMENU>(lParam);
+    if (static_cast<wchar_t>(LOWORD(wParam)) == kOpenSentinel && menu != g_menu && g_openPosition >= 0) {
+        // The hold happened while a sub menu was open: close it, then deliver the sentinel to the main menu.
+        if (!g_openRetried) {
+            g_openRetried = true;
+            PostMessageW(g_owner, WM_KEYDOWN, VK_LEFT, 0);
+            PostMessageW(g_owner, WM_KEYUP, VK_LEFT, 0);
+            PostMessageW(g_owner, WM_CHAR, kOpenSentinel, 0);
+        } else {
+            g_openPosition = -1;
+        }
+        return MAKELRESULT(0, MNC_IGNORE);
+    }
     const wchar_t ch = static_cast<wchar_t>(LOWORD(wParam));
     if (g_menu && menu == g_menu) {
         if (ch >= L'1' && ch <= L'9') {
             for (const KeyPosition& k : g_keys) {
                 if (k.key != ch - L'0') continue;
+                // Rows with a sub menu are handled by the message filter (tap or hold).
                 if (!k.hasSubmenu) return MAKELRESULT(k.position, MNC_EXECUTE);
-                // Executing a popup row would open its sub menu; a tap opens the link once instead.
-                g_onceDest = k.destIndex;
-                EndMenu();
-                return MAKELRESULT(0, MNC_CLOSE);
             }
+        }
+        if (ch == kOpenSentinel && g_openPosition >= 0) {
+            const int position = g_openPosition;
+            g_openPosition = -1;
+            return MAKELRESULT(position, MNC_EXECUTE);
         }
         return MAKELRESULT(0, MNC_IGNORE);
     }
@@ -347,6 +517,13 @@ LRESULT HandlePickerMenuChar(WPARAM wParam, LPARAM lParam)
         break;
     }
     return MAKELRESULT(0, MNC_IGNORE);
+}
+
+void HandlePickerMenuSelect(WPARAM wParam, LPARAM lParam)
+{
+    g_selIndex = LOWORD(wParam);
+    g_selFlags = HIWORD(wParam);
+    g_selMenu = reinterpret_cast<HMENU>(lParam);
 }
 
 bool HandlePickerMeasureItem(MEASUREITEMSTRUCT* mis)

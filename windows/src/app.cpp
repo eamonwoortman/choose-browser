@@ -148,6 +148,9 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
     case WM_MENUCHAR:
         if (hwnd == g_hidden) return HandlePickerMenuChar(wParam, lParam);
         break;
+    case WM_MENUSELECT:
+        if (hwnd == g_hidden) HandlePickerMenuSelect(wParam, lParam);
+        break;
     case WM_MEASUREITEM:
         if (hwnd == g_hidden && HandlePickerMeasureItem(reinterpret_cast<MEASUREITEMSTRUCT*>(lParam))) return TRUE;
         break;
