@@ -21,6 +21,6 @@ PickerResult ShowPicker(HWND owner, const std::vector<PickerRow>& model, const s
 // WM_MENUCHAR handler: digits 1-9 execute the row carrying that key. Returns the value for the WndProc to return.
 LRESULT HandlePickerMenuChar(WPARAM wParam, LPARAM lParam);
 
-// WM_MEASUREITEM / WM_DRAWITEM handlers for the owner-drawn group headers. Return true when handled.
+// WM_MEASUREITEM / WM_DRAWITEM handlers for the owner-drawn picker rows. Return true when handled.
 bool HandlePickerMeasureItem(MEASUREITEMSTRUCT* mis);
 bool HandlePickerDrawItem(const DRAWITEMSTRUCT* dis);
