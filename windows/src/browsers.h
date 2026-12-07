@@ -67,6 +67,11 @@ std::filesystem::path FindBrowserExe(const BrowserDescriptor& b, const BrowserEn
 // First token of a shell\open\command value, quoted or unquoted.
 std::wstring ParseCommandExe(std::wstring_view command);
 
+// Browsers registered under StartMenuInternet that no built-in descriptor or known exe covers.
+// Each result has family Other and its exe preset; the id is "x-<sanitized key>".
+std::vector<BrowserDescriptor> DiscoverRegisteredBrowsers(const BrowserEnv& env,
+                                                          const std::vector<std::filesystem::path>& knownExes);
+
 // Chrome, Edge, Firefox first, then the other browsers sorted by name; profiles read fresh.
 std::vector<Destination> DiscoverDestinations(const BrowserEnv& env = BrowserEnv::System());
 const Destination* FindDestination(const std::vector<Destination>& all, std::wstring_view id);

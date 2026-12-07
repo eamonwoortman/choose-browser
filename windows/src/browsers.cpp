@@ -2,6 +2,7 @@
 
 #include <windows.h>
 #include <shlobj.h>
+#include <shlwapi.h>
 
 #include <algorithm>
 #include <map>
@@ -318,17 +319,97 @@ static std::wstring NormalizedKey(const fs::path& p)
     return s;
 }
 
+static std::wstring GenericSlug(const std::wstring& key)
+{
+    std::wstring slug;
+    bool pendingDash = false;
+    for (wchar_t c : key) {
+        wchar_t l = (c < 128) ? static_cast<wchar_t>(towlower(c)) : c;
+        if ((l >= L'a' && l <= L'z') || (l >= L'0' && l <= L'9')) {
+            if (pendingDash && !slug.empty()) slug += L'-';
+            pendingDash = false;
+            slug += l;
+        } else {
+            pendingDash = true;
+        }
+    }
+    return L"x-" + slug;
+}
+
+static std::wstring GenericName(HKEY root, const std::wstring& subKey, REGSAM view, const std::wstring& keyName)
+{
+    std::wstring v;
+    if (ReadDefaultString(root, subKey, view, v)) {
+        v = Trim(v);
+        if (!v.empty() && v[0] == L'@') {
+            wchar_t buf[512];
+            if (SUCCEEDED(SHLoadIndirectString(v.c_str(), buf, ARRAYSIZE(buf), nullptr))) v = Trim(buf);
+            else v.clear();
+        }
+        if (!v.empty()) return v;
+    }
+    return keyName;
+}
+
+std::vector<BrowserDescriptor> DiscoverRegisteredBrowsers(const BrowserEnv& env, const std::vector<fs::path>& knownExes)
+{
+    std::vector<std::wstring> excluded;
+    if (!env.selfExe.empty()) excluded.push_back(NormalizedKey(env.selfExe));
+    for (const auto& e : knownExes) excluded.push_back(NormalizedKey(e));
+
+    std::vector<BrowserDescriptor> out;
+    std::vector<std::wstring> seenSlugs;
+    for (const auto& loc : env.clients) {
+        HKEY key;
+        if (RegOpenKeyExW(loc.root, loc.subKey.c_str(), 0, KEY_READ | loc.view, &key) != ERROR_SUCCESS) continue;
+        wchar_t name[256];
+        for (DWORD i = 0;; ++i) {
+            DWORD n = ARRAYSIZE(name);
+            if (RegEnumKeyExW(key, i, name, &n, nullptr, nullptr, nullptr, nullptr) != ERROR_SUCCESS) break;
+            const std::wstring keyName(name, n);
+            if (IEquals(keyName, L"IEXPLORE.EXE") || IEquals(keyName, L"ChooseBrowser")) continue;
+            bool builtIn = false;
+            for (const auto& b : BuiltInBrowsers())
+                if (ClientKeyMatches(b, name, n)) { builtIn = true; break; }
+            if (builtIn) continue;
+            const std::wstring slug = GenericSlug(keyName);
+            if (slug == L"x-" || std::find(seenSlugs.begin(), seenSlugs.end(), slug) != seenSlugs.end()) continue;
+
+            const std::wstring sub = loc.subKey + L"\\" + keyName;
+            std::wstring command;
+            if (!ReadDefaultString(loc.root, sub + L"\\shell\\open\\command", loc.view, command)) continue;
+            fs::path exe = ParseCommandExe(command);
+            if (!FileExists(exe)) continue;
+            const std::wstring norm = NormalizedKey(exe);
+            if (std::find(excluded.begin(), excluded.end(), norm) != excluded.end()) continue;
+
+            BrowserDescriptor d;
+            d.id = slug;
+            d.name = GenericName(loc.root, sub, loc.view, keyName);
+            d.family = BrowserFamily::Other;
+            d.exe = exe;
+            seenSlugs.push_back(slug);
+            excluded.push_back(norm);
+            out.push_back(std::move(d));
+        }
+        RegCloseKey(key);
+    }
+    return out;
+}
+
 std::vector<Destination> DiscoverDestinations(const BrowserEnv& env)
 {
     struct Group { std::wstring name, id; std::vector<Destination> rows; };
     std::vector<Group> groups;
     std::vector<std::wstring> seenExes;
+    std::vector<fs::path> foundExes;
     for (const BrowserDescriptor& b : BuiltInBrowsers()) {
         fs::path exe = FindBrowserExe(b, env);
         if (exe.empty()) continue;
         const std::wstring key = NormalizedKey(exe);
         if (std::find(seenExes.begin(), seenExes.end(), key) != seenExes.end()) continue;
         seenExes.push_back(key);
+        foundExes.push_back(exe);
 
         Group g{ b.name, b.id, {} };
         if (b.family == BrowserFamily::Firefox) {
@@ -340,6 +421,12 @@ std::vector<Destination> DiscoverDestinations(const BrowserEnv& env)
             const std::wstring root = ExpandTokens(b.userDataRoot, env);
             g.rows = MakeDestinations(b, exe, root.empty() ? std::vector<ChromiumProfile>{} : ReadChromiumProfiles(root));
         }
+        groups.push_back(std::move(g));
+    }
+
+    for (const BrowserDescriptor& b : DiscoverRegisteredBrowsers(env, foundExes)) {
+        Group g{ b.name, b.id, {} };
+        g.rows = MakeDestinations(b, b.exe, std::vector<ChromiumProfile>{});
         groups.push_back(std::move(g));
     }
 
