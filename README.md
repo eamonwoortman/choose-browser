@@ -48,12 +48,12 @@ Built with Swift and AppKit.
 
 # Choose Browser for Windows
 
-**The same picker on Windows.** `ChooseBrowser.exe` is a small native Win32 tray app, written in C++ with no runtime or UI framework dependency. It registers itself as a web browser for the current user, shows a menu at the cursor whenever an app opens a link, and opens that link in a Chrome, Edge or Firefox profile of your choice.
+**The same picker on Windows.** `ChooseBrowser.exe` is a small native Win32 tray app, written in C++ with no runtime or UI framework dependency. It registers itself as a web browser for the current user, shows a menu at the cursor whenever an app opens a link, and opens that link in the browser and profile of your choice: Chrome, Edge, Firefox, Brave, Vivaldi, Opera, Chromium or any other installed browser.
 
 ## Requirements
 
 - Windows 10 or 11, x64. Nothing needs installing: the C runtime is linked statically.
-- At least one of Google Chrome, Microsoft Edge or Firefox.
+- At least one web browser. Chrome, Edge, Firefox, Brave (also Beta and Nightly), Vivaldi, Opera, Opera GX, Chromium and Chrome Beta, Dev and Canary get profile support. Any other browser that registers itself under `StartMenuInternet` is listed without profiles.
 - To build: Visual Studio 2022 (the C++ desktop workload) and CMake 3.20 or later.
 
 ## Build
@@ -75,7 +75,7 @@ If you move the exe, start it once from the new location and it updates its regi
 
 ## Use
 
-- Click a link in any app. The picker opens at the cursor, with your Chrome, Edge and Firefox profiles grouped by browser. Click a profile or press **1**–**9**.
+- Click a link in any app. The picker opens at the cursor, with your profiles grouped by browser: Chrome, Edge and Firefox first, then the other installed browsers by name. Browsers without profile support appear as a single row. Click a profile or press **1**–**9**.
 - The last browser you chose is moved to the top with a checkmark and the **1** shortcut. Every link still prompts you.
 - **Discard** closes the picker without opening the link and becomes your remembered **1** choice. **Esc** or a click outside dismisses the picker and keeps your previous choice.
 - Hold **Shift** while clicking a link to skip redirect rules and always show the picker.
@@ -100,12 +100,14 @@ Select **Enable Ctrl-Click** on the General tab, then hold **Ctrl** and left-cli
 
 ## Privacy
 
-Choose Browser reads Chrome and Edge profile names and Firefox's `profiles.ini`, and stores its settings and your last choice in `%APPDATA%\Choose Browser\settings.json`. It keeps no link history and sends no telemetry. It never writes the link's source app or title to disk. The Ctrl-click mouse hook looks at a click only to decide whether it landed on a link.
+Choose Browser reads profile names from the user-data folders of Chrome, Edge, Brave, Vivaldi, Chromium and the Chrome channels, Firefox's `profiles.ini`, and the `StartMenuInternet` registry keys to find other installed browsers, and stores its settings and your last choice in `%APPDATA%\Choose Browser\settings.json`. It keeps no link history and sends no telemetry. It never writes the link's source app or title to disk. The Ctrl-click mouse hook looks at a click only to decide whether it landed on a link.
 
 ## Limitations
 
 - **Source app and title detection is best effort.** It uses the program that launched Choose Browser. Links routed through a broker (Store apps), through `explorer.exe`, or from an app that exits at once can have an unknown source, and app and title rules never match an unknown source. Links from **Choose Browser for Copied Link…** chosen from the tray usually have an unknown source.
 - **Ctrl-click** does nothing over windows running as administrator. A Ctrl-click that is not on a link is delayed by up to 200 ms. The first Ctrl-click in a Chromium browser after it starts may miss the link while the browser builds its accessibility tree; use the copied-link command in that case.
+- **Opera and Opera GX** are launched without a profile choice: they keep their data outside a standard Chromium user-data folder, so they appear as one row each.
+- **Other browsers found through `StartMenuInternet`** are shown as a single no-profile row and opened with the link as the only argument. Their own default profile is used.
 - Only Firefox profiles listed in `profiles.ini` are found. Profiles made only with Firefox's newer profile manager may not appear.
 - The picker follows the system dark theme through an undocumented Windows call; if that is unavailable the menu stays light. Settings controls always use the light theme.
 - Unverified on this build: Make Default Browser on Windows 10, Slack, Teams, Outlook and Windows Terminal source detection, Firefox profile launch when other profiles are running, and Ctrl-click in each browser. See the QA checklist in the project spec.
