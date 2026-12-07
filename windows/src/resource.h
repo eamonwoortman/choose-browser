@@ -6,6 +6,7 @@
 #define IDD_PAGE_PROFILES 102
 #define IDD_PAGE_RULES 103
 #define IDD_RULE_EDITOR 104
+#define IDD_TITLE_PROMPT 105
 
 #define IDC_TABS 200
 #define IDC_CLOSE 201
@@ -42,3 +43,6 @@
 #define IDC_RE_TARGET_LABEL 248
 #define IDC_RE_TARGET 249
 #define IDC_RE_ERROR 250
+
+#define IDC_TP_LABEL 260
+#define IDC_TP_TITLE 261
