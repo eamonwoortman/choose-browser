@@ -672,6 +672,11 @@ void OpenSettings()
     SetForegroundWindow(hwnd);
 }
 
+void SettingsWindowRulesChanged()
+{
+    if (g_main && g_rules) PopulateRules(-1);
+}
+
 void CloseSettingsWindow()
 {
     if (g_main) DestroyWindow(g_main);

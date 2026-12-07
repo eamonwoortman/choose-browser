@@ -11,6 +11,7 @@
 #include "registration.h"
 #include "rules.h"
 #include "settings_window.h"
+#include "title_prompt.h"
 #include "tray.h"
 #include "url.h"
 
@@ -51,6 +52,26 @@ void LaunchAndReport(const Destination& d, const std::wstring& url)
         AppShowMessage(L"Couldn't open the link", error.empty() ? L"The browser could not be started." : error.c_str());
 }
 
+// Spec 3.5 steps 1-2: prompt for the title when the option needs one, then upsert the rule at the top.
+void SaveAlwaysRule(AlwaysKind kind, const WebUrl& url, const SourceContext& source, const std::wstring& target)
+{
+    std::wstring title;
+    bool needsTitle = false;
+    for (const AlwaysOption& o : BuildAlwaysOptions(url, source))
+        if (o.kind == kind) needsTitle = o.needsTitle;
+    if (needsTitle) {
+        auto prompted = PromptWindowTitle(g_hidden, source.title);
+        if (!prompted) return;
+        title = *prompted;
+    }
+    Rule rule = MakeAlwaysRule(kind, url, source, title);
+    rule.target = target;
+    UpsertRule(g_settings.rules, rule);
+    if (!AppSaveSettings())
+        AppShowMessage(L"Couldn't save settings", L"The rule was added for this session only.");
+    SettingsWindowRulesChanged();
+}
+
 // The 3.2 flow for one link.
 void ProcessLink(const Pending& item)
 {
@@ -85,10 +106,11 @@ void ProcessLink(const Pending& item)
     else GetCursorPos(&pt);
 
     std::vector<PickerRow> model = BuildPickerModel(url->host, dests, g_settings.hiddenProfiles, g_settings.lastChoice);
-    PickerResult result = ShowPicker(g_hidden, model, dests,
-                                      BuildAlwaysOptions(*url, SourceContext{m.sourceExe, m.sourceTitle}), pt);
+    const SourceContext source{m.sourceExe, m.sourceTitle};
+    PickerResult result = ShowPicker(g_hidden, model, dests, BuildAlwaysOptions(*url, source), pt);
     if (result.outcome == PickerOutcome::Destination) {
         const Destination& d = dests[result.destIndex];
+        if (result.always) SaveAlwaysRule(*result.always, *url, source, d.id);
         g_settings.lastChoice = d.id;
         AppSaveSettings();
         LaunchAndReport(d, url->full);
