@@ -146,6 +146,12 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
     case WM_MENUCHAR:
         if (hwnd == g_hidden) return HandlePickerMenuChar(wParam, lParam);
         break;
+    case WM_MEASUREITEM:
+        if (hwnd == g_hidden && HandlePickerMeasureItem(reinterpret_cast<MEASUREITEMSTRUCT*>(lParam))) return TRUE;
+        break;
+    case WM_DRAWITEM:
+        if (hwnd == g_hidden && HandlePickerDrawItem(reinterpret_cast<const DRAWITEMSTRUCT*>(lParam))) return TRUE;
+        break;
     }
     return DefWindowProcW(hwnd, msg, wParam, lParam);
 }

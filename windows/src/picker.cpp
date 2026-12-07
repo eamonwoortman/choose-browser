@@ -2,7 +2,9 @@
 
 #include <shellapi.h>
 
+#include <algorithm>
 #include <map>
+#include <memory>
 #include <string>
 
 #include "theme.h"
@@ -19,7 +21,13 @@ struct KeyPosition {
 
 HMENU g_menu = nullptr;
 std::vector<KeyPosition> g_keys;
-std::map<std::wstring, HBITMAP> g_icons;  // process-lifetime cache; entries may be null (extraction failed)
+std::map<std::wstring, HBITMAP> g_icons;
+struct HeaderItem {
+    std::wstring text;
+    HBITMAP icon;
+};
+std::vector<std::unique_ptr<HeaderItem>> g_headers;  // owner-draw item data, alive while the menu runs
+constexpr int kHeaderGap = 6;  // process-lifetime cache; entries may be null (extraction failed)
 
 HBITMAP IconToBitmap(HICON icon, int size)
 {
@@ -101,7 +109,20 @@ void AddRow(HMENU menu, const PickerRow& row, const std::vector<Destination>& de
     mii.dwTypeData = text.data();
 
     const bool hasDest = row.destIndex >= 0 && row.destIndex < static_cast<int>(dests.size());
-    if (hasDest && (row.kind == PickerRowKind::GroupHeader || row.kind == PickerRowKind::Remembered)) {
+    if (row.kind == PickerRowKind::GroupHeader) {
+        auto item = std::make_unique<HeaderItem>();
+        item->text = row.text;
+        if (hasDest) item->icon = IconFor(dests[row.destIndex].exe);
+        mii.fMask = MIIM_FTYPE | MIIM_STATE | MIIM_ID | MIIM_DATA;
+        mii.fType = MFT_OWNERDRAW;
+        mii.fState = MFS_DISABLED;
+        mii.wID = 0;
+        mii.dwItemData = reinterpret_cast<ULONG_PTR>(item.get());
+        g_headers.push_back(std::move(item));
+        InsertMenuItemW(menu, static_cast<UINT>(position), TRUE, &mii);
+        return;
+    }
+    if (hasDest && row.kind == PickerRowKind::Remembered) {
         if (HBITMAP icon = IconFor(dests[row.destIndex].exe)) {
             mii.fMask |= MIIM_BITMAP;
             mii.hbmpItem = icon;
@@ -122,6 +143,7 @@ PickerResult ShowPicker(HWND owner, const std::vector<PickerRow>& model, const s
     if (!menu) return result;
 
     g_keys.clear();
+    g_headers.clear();
     int position = 0;
     for (const PickerRow& row : model) {
         AddRow(menu, row, destinations, position);
@@ -138,6 +160,7 @@ PickerResult ShowPicker(HWND owner, const std::vector<PickerRow>& model, const s
     g_menu = nullptr;
     g_keys.clear();
     DestroyMenu(menu);
+    g_headers.clear();
 
     if (cmd == kDiscardCommand) {
         result.outcome = PickerOutcome::Discard;
@@ -158,4 +181,72 @@ LRESULT HandlePickerMenuChar(WPARAM wParam, LPARAM lParam)
         }
     }
     return MAKELRESULT(0, MNC_IGNORE);
+}
+
+bool HandlePickerMeasureItem(MEASUREITEMSTRUCT* mis)
+{
+    if (!mis || mis->CtlType != ODT_MENU || !g_menu) return false;
+    const auto* item = reinterpret_cast<const HeaderItem*>(mis->itemData);
+    bool known = false;
+    for (const auto& h : g_headers) known = known || h.get() == item;
+    if (!known) return false;
+
+    HDC dc = GetDC(nullptr);
+    NONCLIENTMETRICSW ncm{};
+    ncm.cbSize = sizeof(ncm);
+    SystemParametersInfoW(SPI_GETNONCLIENTMETRICS, sizeof(ncm), &ncm, 0);
+    HFONT font = CreateFontIndirectW(&ncm.lfMenuFont);
+    HGDIOBJ old = SelectObject(dc, font);
+    SIZE sz{};
+    GetTextExtentPoint32W(dc, item->text.c_str(), static_cast<int>(item->text.size()), &sz);
+    SelectObject(dc, old);
+    DeleteObject(font);
+    ReleaseDC(nullptr, dc);
+
+    const int icon = GetSystemMetrics(SM_CXSMICON);
+    mis->itemWidth = static_cast<UINT>(4 + icon + kHeaderGap + sz.cx + 4);
+    mis->itemHeight = static_cast<UINT>(std::max<int>(icon, sz.cy) + 8);
+    return true;
+}
+
+bool HandlePickerDrawItem(const DRAWITEMSTRUCT* dis)
+{
+    if (!dis || dis->CtlType != ODT_MENU || !g_menu) return false;
+    const auto* item = reinterpret_cast<const HeaderItem*>(dis->itemData);
+    bool known = false;
+    for (const auto& h : g_headers) known = known || h.get() == item;
+    if (!known) return false;
+
+    const bool dark = IsAppDarkMode();
+    HBRUSH bg = CreateSolidBrush(dark ? RGB(43, 43, 43) : GetSysColor(COLOR_MENU));
+    FillRect(dis->hDC, &dis->rcItem, bg);
+    DeleteObject(bg);
+
+    const int icon = GetSystemMetrics(SM_CXSMICON);
+    const int height = dis->rcItem.bottom - dis->rcItem.top;
+    int x = dis->rcItem.left + 4;
+    if (item->icon) {
+        HDC mem = CreateCompatibleDC(dis->hDC);
+        HGDIOBJ old = SelectObject(mem, item->icon);
+        BLENDFUNCTION bf{AC_SRC_OVER, 0, 255, AC_SRC_ALPHA};
+        AlphaBlend(dis->hDC, x, dis->rcItem.top + (height - icon) / 2, icon, icon, mem, 0, 0, icon, icon, bf);
+        SelectObject(mem, old);
+        DeleteDC(mem);
+    }
+    x += icon + kHeaderGap;
+
+    NONCLIENTMETRICSW ncm{};
+    ncm.cbSize = sizeof(ncm);
+    SystemParametersInfoW(SPI_GETNONCLIENTMETRICS, sizeof(ncm), &ncm, 0);
+    HFONT font = CreateFontIndirectW(&ncm.lfMenuFont);
+    HGDIOBJ oldFont = SelectObject(dis->hDC, font);
+    SetBkMode(dis->hDC, TRANSPARENT);
+    SetTextColor(dis->hDC, dark ? RGB(150, 150, 150) : GetSysColor(COLOR_GRAYTEXT));
+    RECT tr = dis->rcItem;
+    tr.left = x;
+    DrawTextW(dis->hDC, item->text.c_str(), static_cast<int>(item->text.size()), &tr,
+              DT_SINGLELINE | DT_VCENTER | DT_LEFT | DT_NOPREFIX);
+    SelectObject(dis->hDC, oldFont);
+    DeleteObject(font);
+    return true;
 }

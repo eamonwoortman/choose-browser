@@ -29,7 +29,7 @@ add_library(ChooseBrowserCore STATIC
 )
 target_include_directories(ChooseBrowserCore PUBLIC src)
 target_link_libraries(ChooseBrowserCore PUBLIC
-    user32 gdi32 shell32 shlwapi comctl32 advapi32 ole32 oleaut32 uuid dwmapi uxtheme)
+    user32 gdi32 msimg32 shell32 shlwapi comctl32 advapi32 ole32 oleaut32 uuid dwmapi uxtheme)
 
 add_executable(ChooseBrowser WIN32
     src/main.cpp
