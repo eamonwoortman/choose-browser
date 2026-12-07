@@ -96,12 +96,12 @@ void AddRow(HMENU menu, const PickerRow& row, const std::vector<Destination>& de
     mii.fState = (row.enabled ? MFS_ENABLED : MFS_DISABLED) | (row.checked ? MFS_CHECKED : MFS_UNCHECKED);
     if (row.kind == PickerRowKind::Discard)
         mii.wID = kDiscardCommand;
-    else if (row.destIndex >= 0)
+    else if (row.destIndex >= 0 && row.kind != PickerRowKind::GroupHeader)
         mii.wID = kDestinationBase + static_cast<UINT>(row.destIndex);
     mii.dwTypeData = text.data();
 
     const bool hasDest = row.destIndex >= 0 && row.destIndex < static_cast<int>(dests.size());
-    if (hasDest && (row.kind == PickerRowKind::Destination || row.kind == PickerRowKind::Remembered)) {
+    if (hasDest && (row.kind == PickerRowKind::GroupHeader || row.kind == PickerRowKind::Remembered)) {
         if (HBITMAP icon = IconFor(dests[row.destIndex].exe)) {
             mii.fMask |= MIIM_BITMAP;
             mii.hbmpItem = icon;

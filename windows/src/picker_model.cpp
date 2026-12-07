@@ -1,6 +1,7 @@
 #include "picker_model.h"
 
 #include <algorithm>
+#include <cwctype>
 
 #include "text.h"
 
@@ -71,8 +72,11 @@ std::vector<PickerRow> BuildPickerModel(std::wstring_view host, const std::vecto
 
         PickerRow header;
         header.kind = PickerRowKind::GroupHeader;
-        header.text = destinations[group.front()].browserName;
+        std::wstring title = destinations[group.front()].browserName;
+        for (wchar_t& c : title) c = static_cast<wchar_t>(std::towupper(c));
+        header.text = EscapeAmp(title);
         header.enabled = false;
+        header.destIndex = group.front();  // lets the view pick the browser icon; the header is not selectable
         rows.push_back(header);
         for (int i : group) {
             PickerRow r;
