@@ -3,6 +3,7 @@
 #include <deque>
 #include <memory>
 
+#include "always_rules.h"
 #include "browsers.h"
 #include "ctrl_click.h"
 #include "picker.h"
@@ -84,7 +85,8 @@ void ProcessLink(const Pending& item)
     else GetCursorPos(&pt);
 
     std::vector<PickerRow> model = BuildPickerModel(url->host, dests, g_settings.hiddenProfiles, g_settings.lastChoice);
-    PickerResult result = ShowPicker(g_hidden, model, dests, pt);
+    PickerResult result = ShowPicker(g_hidden, model, dests,
+                                      BuildAlwaysOptions(*url, SourceContext{m.sourceExe, m.sourceTitle}), pt);
     if (result.outcome == PickerOutcome::Destination) {
         const Destination& d = dests[result.destIndex];
         g_settings.lastChoice = d.id;

@@ -4,6 +4,7 @@
 #include <shellapi.h>
 
 #include <algorithm>
+#include <cwctype>
 #include <map>
 #include <memory>
 #include <string>
@@ -14,14 +15,25 @@ namespace {
 
 constexpr UINT kDestinationBase = 1000;
 constexpr UINT kDiscardCommand = 900;
+constexpr UINT kAlwaysBase = 3000;  // + destIndex * kAlwaysStride + AlwaysKind
+constexpr UINT kAlwaysStride = 16;
 
 struct KeyPosition {
     int key;
     int position;
+    int destIndex;
+    bool hasSubmenu;
+};
+
+struct SubMenu {
+    HMENU menu;
+    std::vector<std::pair<wchar_t, bool>> letters;  // per position: upper-case letter (0 for the separator), enabled
 };
 
 HMENU g_menu = nullptr;
 std::vector<KeyPosition> g_keys;
+std::vector<SubMenu> g_subMenus;
+int g_onceDest = -1;  // set when a digit chose a row with a sub menu: open once, no rule
 std::map<std::wstring, HBITMAP> g_icons;  // process-lifetime cache; entries may be null (extraction failed)
 
 // Every row is owner-drawn: a disabled native item dims its icon, and any custom drawing drops the whole menu
@@ -33,6 +45,9 @@ struct RowItem {
     bool checked;
     bool enabled;
     HBITMAP icon;
+    wchar_t letter = 0;  // drawn instead of a digit on sub-menu rows
+    bool arrow = false;  // main row with a sub menu
+    bool isSubRow = false;
 };
 
 struct Palette {
@@ -167,12 +182,48 @@ HBITMAP IconFor(const std::filesystem::path& exe)
     return bmp;
 }
 
-void AddRow(HMENU menu, const PickerRow& row, const std::vector<Destination>& dests, int position)
+HMENU BuildSubMenu(const std::vector<AlwaysOption>& options, int destIndex, HBRUSH back)
+{
+    HMENU sub = CreatePopupMenu();
+    if (!sub) return nullptr;
+    MENUINFO mi{};
+    mi.cbSize = sizeof(mi);
+    mi.fMask = MIM_BACKGROUND;
+    mi.hbrBack = back;
+    SetMenuInfo(sub, &mi);
+
+    SubMenu info{sub, {}};
+    UINT position = 0;
+    for (const AlwaysOption& option : options) {
+        const bool separator = option.IsSeparator();
+        auto item = std::make_unique<RowItem>(
+            RowItem{separator ? PickerRowKind::Separator : PickerRowKind::Destination, option.text, 0, false,
+                    option.enabled && !separator, nullptr, option.letter, false, true});
+
+        MENUITEMINFOW mii{};
+        mii.cbSize = sizeof(mii);
+        mii.fMask = MIIM_FTYPE | MIIM_STATE | MIIM_ID | MIIM_DATA;
+        mii.fType = MFT_OWNERDRAW | (separator ? MFT_SEPARATOR : 0);
+        mii.fState = option.enabled && !separator ? MFS_ENABLED : MFS_DISABLED;
+        if (!separator)
+            mii.wID = kAlwaysBase + static_cast<UINT>(destIndex) * kAlwaysStride + static_cast<UINT>(option.kind);
+        mii.dwItemData = reinterpret_cast<ULONG_PTR>(item.get());
+        g_rows.push_back(std::move(item));
+        InsertMenuItemW(sub, position++, TRUE, &mii);
+        info.letters.push_back({static_cast<wchar_t>(std::towupper(option.letter)), option.enabled});
+    }
+    g_subMenus.push_back(std::move(info));
+    return sub;
+}
+
+void AddRow(HMENU menu, const PickerRow& row, const std::vector<Destination>& dests, int position,
+            const std::vector<AlwaysOption>& options, HBRUSH back)
 {
     const bool hasDest = row.destIndex >= 0 && row.destIndex < static_cast<int>(dests.size());
     const bool showIcon = row.kind == PickerRowKind::GroupHeader || row.kind == PickerRowKind::Remembered;
     auto item = std::make_unique<RowItem>(RowItem{row.kind, row.text, row.key, row.checked, row.enabled,
-                                                  hasDest && showIcon ? IconFor(dests[row.destIndex].exe) : nullptr});
+                                                  hasDest && showIcon ? IconFor(dests[row.destIndex].exe) : nullptr,
+                                                  0, false, false});
 
     MENUITEMINFOW mii{};
     mii.cbSize = sizeof(mii);
@@ -183,6 +234,13 @@ void AddRow(HMENU menu, const PickerRow& row, const std::vector<Destination>& de
         mii.wID = kDiscardCommand;
     else if (row.destIndex >= 0 && row.kind != PickerRowKind::GroupHeader && row.kind != PickerRowKind::Separator)
         mii.wID = kDestinationBase + static_cast<UINT>(row.destIndex);
+    if (row.hasSubmenu && hasDest && !options.empty()) {
+        if (HMENU sub = BuildSubMenu(options, row.destIndex, back)) {
+            mii.fMask |= MIIM_SUBMENU;
+            mii.hSubMenu = sub;
+            item->arrow = true;
+        }
+    }
     mii.dwItemData = reinterpret_cast<ULONG_PTR>(item.get());
     g_rows.push_back(std::move(item));
     InsertMenuItemW(menu, static_cast<UINT>(position), TRUE, &mii);
@@ -191,7 +249,7 @@ void AddRow(HMENU menu, const PickerRow& row, const std::vector<Destination>& de
 }  // namespace
 
 PickerResult ShowPicker(HWND owner, const std::vector<PickerRow>& model, const std::vector<Destination>& destinations,
-                        POINT pt)
+                        const std::vector<AlwaysOption>& options, POINT pt)
 {
     PickerResult result;
     EnableDarkMenus();
@@ -217,10 +275,12 @@ PickerResult ShowPicker(HWND owner, const std::vector<PickerRow>& model, const s
 
     g_keys.clear();
     g_rows.clear();
+    g_subMenus.clear();
+    g_onceDest = -1;
     int position = 0;
     for (const PickerRow& row : model) {
-        AddRow(menu, row, destinations, position);
-        if (row.key > 0) g_keys.push_back({row.key, position});
+        AddRow(menu, row, destinations, position, options, back);
+        if (row.key > 0) g_keys.push_back({row.key, position, row.destIndex, row.hasSubmenu});
         ++position;
     }
     g_menu = menu;
@@ -232,8 +292,11 @@ PickerResult ShowPicker(HWND owner, const std::vector<PickerRow>& model, const s
     PostMessageW(owner, WM_NULL, 0, 0);
     if (hook) UnhookWindowsHookEx(hook);
 
+    const int onceDest = g_onceDest;
     g_menu = nullptr;
     g_keys.clear();
+    g_subMenus.clear();
+    g_onceDest = -1;
     DestroyMenu(menu);
     g_rows.clear();
     DeleteObject(back);
@@ -241,7 +304,15 @@ PickerResult ShowPicker(HWND owner, const std::vector<PickerRow>& model, const s
     DeleteObject(g_glyphFont);
     g_font = g_glyphFont = nullptr;
 
-    if (cmd == kDiscardCommand) {
+    if (onceDest >= 0 && onceDest < static_cast<int>(destinations.size())) {
+        result.outcome = PickerOutcome::Destination;
+        result.destIndex = onceDest;
+    } else if (cmd >= kAlwaysBase && (cmd - kAlwaysBase) / kAlwaysStride < destinations.size() &&
+               (cmd - kAlwaysBase) % kAlwaysStride <= static_cast<UINT>(AlwaysKind::SubdomainsWindow)) {
+        result.outcome = PickerOutcome::Destination;
+        result.destIndex = static_cast<int>((cmd - kAlwaysBase) / kAlwaysStride);
+        result.always = static_cast<AlwaysKind>((cmd - kAlwaysBase) % kAlwaysStride);
+    } else if (cmd == kDiscardCommand) {
         result.outcome = PickerOutcome::Discard;
     } else if (cmd >= kDestinationBase && cmd - kDestinationBase < destinations.size()) {
         result.outcome = PickerOutcome::Destination;
@@ -252,12 +323,28 @@ PickerResult ShowPicker(HWND owner, const std::vector<PickerRow>& model, const s
 
 LRESULT HandlePickerMenuChar(WPARAM wParam, LPARAM lParam)
 {
-    if (g_menu && reinterpret_cast<HMENU>(lParam) == g_menu) {
-        const wchar_t ch = static_cast<wchar_t>(LOWORD(wParam));
+    const HMENU menu = reinterpret_cast<HMENU>(lParam);
+    const wchar_t ch = static_cast<wchar_t>(LOWORD(wParam));
+    if (g_menu && menu == g_menu) {
         if (ch >= L'1' && ch <= L'9') {
-            for (const KeyPosition& k : g_keys)
-                if (k.key == ch - L'0') return MAKELRESULT(k.position, MNC_EXECUTE);
+            for (const KeyPosition& k : g_keys) {
+                if (k.key != ch - L'0') continue;
+                if (!k.hasSubmenu) return MAKELRESULT(k.position, MNC_EXECUTE);
+                // Executing a popup row would open its sub menu; a tap opens the link once instead.
+                g_onceDest = k.destIndex;
+                EndMenu();
+                return MAKELRESULT(0, MNC_CLOSE);
+            }
         }
+        return MAKELRESULT(0, MNC_IGNORE);
+    }
+    for (const SubMenu& sub : g_subMenus) {
+        if (sub.menu != menu) continue;
+        const wchar_t upper = static_cast<wchar_t>(std::towupper(ch));
+        for (size_t i = 0; i < sub.letters.size(); ++i)
+            if (sub.letters[i].first == upper && sub.letters[i].second)
+                return MAKELRESULT(static_cast<WORD>(i), MNC_EXECUTE);
+        break;
     }
     return MAKELRESULT(0, MNC_IGNORE);
 }
@@ -285,7 +372,8 @@ bool HandlePickerMeasureItem(MEASUREITEMSTRUCT* mis)
     ReleaseDC(nullptr, dc);
 
     const int icon = GetSystemMetrics(SM_CXSMICON);
-    const int width = Scaled(4) + Scaled(20) + icon + Scaled(8) + text.cx + Scaled(28) + key.cx + Scaled(12);
+    const int lead = item->isSubRow ? Scaled(4) : Scaled(4) + Scaled(20) + icon + Scaled(8);
+    const int width = lead + text.cx + Scaled(28) + key.cx + Scaled(12) + (item->arrow ? Scaled(20) : 0);
     // The system adds room for a check mark to every owner-drawn menu item; we draw our own.
     mis->itemWidth = static_cast<UINT>(std::max(0, width - GetSystemMetrics(SM_CXMENUCHECK)));
     mis->itemHeight = static_cast<UINT>(std::max<int>(icon, text.cy) + Scaled(10));
@@ -330,12 +418,19 @@ bool HandlePickerDrawItem(const DRAWITEMSTRUCT* dis)
     const int icon = GetSystemMetrics(SM_CXSMICON);
     const int checkLeft = rc.left + Scaled(4);
     const int iconLeft = checkLeft + Scaled(20);
-    const int textLeft = iconLeft + icon + Scaled(8);
+    const int textLeft = item->isSubRow ? checkLeft + Scaled(4) : iconLeft + icon + Scaled(8);
+    // Main rows reserve the arrow column so the digits line up whether or not a row has an arrow.
+    const bool mainKeyed = !item->isSubRow && (item->key > 0 || item->arrow);
+    const int arrowWidth = mainKeyed ? Scaled(20) : 0;
     const COLORREF fg = interactive ? g_palette.text : g_palette.dim;
 
     SetBkMode(dc, TRANSPARENT);
     SetTextColor(dc, fg);
     HGDIOBJ oldFont = SelectObject(dc, g_glyphFont);
+    if (item->arrow) {
+        RECT ar{rc.right - Scaled(12) - arrowWidth, rc.top, rc.right - Scaled(12), rc.bottom};
+        DrawTextW(dc, L"", 1, &ar, DT_SINGLELINE | DT_VCENTER | DT_RIGHT | DT_NOPREFIX);
+    }
     if (item->checked) {
         RECT cr{checkLeft, rc.top, iconLeft, rc.bottom};
         DrawTextW(dc, L"\uE73E", 1, &cr, DT_SINGLELINE | DT_VCENTER | DT_CENTER | DT_NOPREFIX);
@@ -351,13 +446,17 @@ bool HandlePickerDrawItem(const DRAWITEMSTRUCT* dis)
     }
 
     SelectObject(dc, g_font);
-    RECT tr{textLeft, rc.top, rc.right - Scaled(12), rc.bottom};
+    RECT tr{textLeft, rc.top, rc.right - Scaled(12) - arrowWidth, rc.bottom};
     DrawTextW(dc, item->text.c_str(), static_cast<int>(item->text.size()), &tr,
               DT_SINGLELINE | DT_VCENTER | DT_LEFT | DT_END_ELLIPSIS | DT_HIDEPREFIX);
     if (item->key > 0) {
         const wchar_t digit = static_cast<wchar_t>(L'0' + item->key);
         DrawTextW(dc, &digit, 1, &tr, DT_SINGLELINE | DT_VCENTER | DT_RIGHT | DT_NOPREFIX);
+    } else if (item->letter) {
+        DrawTextW(dc, &item->letter, 1, &tr, DT_SINGLELINE | DT_VCENTER | DT_RIGHT | DT_NOPREFIX);
     }
     SelectObject(dc, oldFont);
+    // The system paints its own sub-menu arrow over owner-drawn popup items; it must not be drawn (S4).
+    if (item->arrow) ExcludeClipRect(dc, rc.left, rc.top, rc.right, rc.bottom);
     return true;
 }
