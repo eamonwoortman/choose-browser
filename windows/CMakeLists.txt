@@ -20,6 +20,7 @@ add_library(ChooseBrowserCore STATIC
     src/browsers.cpp
     src/picker_model.cpp
     src/rules.cpp
+    src/always_rules.cpp
     src/ipc.cpp
     src/settings.cpp
     src/registration.cpp
