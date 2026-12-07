@@ -47,7 +47,7 @@ std::vector<PickerRow> BuildPickerModel(std::wstring_view host, const std::vecto
         const Destination& d = destinations[remembered];
         PickerRow r;
         r.kind = PickerRowKind::Remembered;
-        r.text = EscapeAmp(d.hasProfile ? d.label + L" (" + BrowserName(d.browser) + L")" : d.label);
+        r.text = EscapeAmp(d.hasProfile ? d.label + L" (" + d.browserName + L")" : d.label);
         r.key = takeKey();
         r.checked = true;
         r.destIndex = remembered;
@@ -55,11 +55,15 @@ std::vector<PickerRow> BuildPickerModel(std::wstring_view host, const std::vecto
         rows.push_back({ PickerRowKind::Separator });
     }
 
-    for (Browser b : { Browser::Chrome, Browser::Edge, Browser::Firefox }) {
+    std::vector<std::wstring> groupOrder;
+    for (int i : visible)
+        if (i != remembered && std::find(groupOrder.begin(), groupOrder.end(), destinations[i].browserId) == groupOrder.end())
+            groupOrder.push_back(destinations[i].browserId);
+
+    for (const std::wstring& browserId : groupOrder) {
         std::vector<int> group;
         for (int i : visible)
-            if (destinations[i].browser == b && i != remembered) group.push_back(i);
-        if (group.empty()) continue;
+            if (destinations[i].browserId == browserId && i != remembered) group.push_back(i);
         std::stable_sort(group.begin(), group.end(), [&](int x, int y) {
             if (int c = NaturalCompare(destinations[x].name, destinations[y].name)) return c < 0;
             return NaturalCompare(destinations[x].profileDir, destinations[y].profileDir) < 0;
@@ -67,7 +71,7 @@ std::vector<PickerRow> BuildPickerModel(std::wstring_view host, const std::vecto
 
         PickerRow header;
         header.kind = PickerRowKind::GroupHeader;
-        header.text = BrowserName(b);
+        header.text = destinations[group.front()].browserName;
         header.enabled = false;
         rows.push_back(header);
         for (int i : group) {

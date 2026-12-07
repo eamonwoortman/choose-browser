@@ -137,15 +137,15 @@ void PopulateProfiles()
     g_profileIds.clear();
 
     const std::vector<Destination> dests = DiscoverDestinations();
-    bool groupAdded[3] = {};
+    std::vector<std::wstring> groupIds;
     for (const Destination& d : dests) {
-        const int group = static_cast<int>(d.browser);
-        if (!groupAdded[group]) {
-            groupAdded[group] = true;
+        int group = static_cast<int>(std::find(groupIds.begin(), groupIds.end(), d.browserId) - groupIds.begin());
+        if (group == static_cast<int>(groupIds.size())) {
+            groupIds.push_back(d.browserId);
             LVGROUP g{};
             g.cbSize = sizeof(g);
             g.mask = LVGF_HEADER | LVGF_GROUPID;
-            g.pszHeader = const_cast<wchar_t*>(BrowserName(d.browser));
+            g.pszHeader = const_cast<wchar_t*>(d.browserName.c_str());
             g.iGroupId = group;
             ListView_InsertGroup(list, -1, &g);
         }
@@ -212,7 +212,7 @@ HWND g_rules = nullptr;
 
 std::wstring DestinationText(const Destination& d)
 {
-    return d.hasProfile ? std::wstring(BrowserName(d.browser)) + L" — " + d.label : std::wstring(BrowserName(d.browser));
+    return d.hasProfile ? d.browserName + L" — " + d.label : d.browserName;
 }
 
 bool IsUnavailable(const std::wstring& target)

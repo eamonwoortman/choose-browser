@@ -10,22 +10,84 @@
 
 namespace fs = std::filesystem;
 
-const wchar_t* BrowserName(Browser b)
+namespace {
+
+const wchar_t kAppPathsKey[] = L"Software\\Microsoft\\Windows\\CurrentVersion\\App Paths";
+const wchar_t kClientsKey[] = L"Software\\Clients\\StartMenuInternet";
+
+std::vector<std::wstring> ThreeBases(const wchar_t* rel)
 {
-    switch (b) {
-    case Browser::Chrome: return L"Chrome";
-    case Browser::Edge: return L"Edge";
-    default: return L"Firefox";
-    }
+    return { std::wstring(L"{ProgramFiles}\\") + rel, std::wstring(L"{ProgramFilesX86}\\") + rel,
+             std::wstring(L"{LocalAppData}\\") + rel };
 }
 
-static const wchar_t* IdPrefix(Browser b)
+BrowserDescriptor Chromium(const wchar_t* id, const wchar_t* name, const wchar_t* appPaths,
+                           std::vector<std::wstring> clientKeys, std::vector<std::wstring> paths, const wchar_t* root)
 {
-    switch (b) {
-    case Browser::Chrome: return L"chrome";
-    case Browser::Edge: return L"edge";
-    default: return L"firefox";
-    }
+    BrowserDescriptor d;
+    d.id = id;
+    d.name = name;
+    d.family = BrowserFamily::Chromium;
+    d.appPathsExe = appPaths;
+    d.clientKeys = std::move(clientKeys);
+    d.standardPaths = std::move(paths);
+    d.userDataRoot = root;
+    return d;
+}
+
+std::vector<BrowserDescriptor> MakeBuiltIns()
+{
+    std::vector<BrowserDescriptor> v;
+    v.push_back(Chromium(L"chrome", L"Chrome", L"chrome.exe", { L"Google Chrome" }, ThreeBases(L"Google\\Chrome\\Application\\chrome.exe"),
+                         L"{LocalAppData}\\Google\\Chrome\\User Data"));
+    v.push_back(Chromium(L"edge", L"Edge", L"msedge.exe", { L"Microsoft Edge" },
+                         { L"{ProgramFilesX86}\\Microsoft\\Edge\\Application\\msedge.exe", L"{ProgramFiles}\\Microsoft\\Edge\\Application\\msedge.exe" },
+                         L"{LocalAppData}\\Microsoft\\Edge\\User Data"));
+    BrowserDescriptor ff;
+    ff.id = L"firefox";
+    ff.name = L"Firefox";
+    ff.family = BrowserFamily::Firefox;
+    ff.appPathsExe = L"firefox.exe";
+    ff.clientKeys = { L"Firefox-*" };
+    ff.standardPaths = { L"{ProgramFiles}\\Mozilla Firefox\\firefox.exe", L"{ProgramFilesX86}\\Mozilla Firefox\\firefox.exe" };
+    ff.profilesIni = L"{RoamingAppData}\\Mozilla\\Firefox\\profiles.ini";
+    v.push_back(std::move(ff));
+
+    v.push_back(Chromium(L"brave", L"Brave", L"brave.exe", { L"Brave", L"Brave.*" },
+                         ThreeBases(L"BraveSoftware\\Brave-Browser\\Application\\brave.exe"),
+                         L"{LocalAppData}\\BraveSoftware\\Brave-Browser\\User Data"));
+    v.push_back(Chromium(L"brave-beta", L"Brave Beta", L"", { L"Brave Beta*", L"BraveBeta*" },
+                         ThreeBases(L"BraveSoftware\\Brave-Browser-Beta\\Application\\brave.exe"),
+                         L"{LocalAppData}\\BraveSoftware\\Brave-Browser-Beta\\User Data"));
+    v.push_back(Chromium(L"brave-nightly", L"Brave Nightly", L"", { L"Brave Nightly*", L"BraveNightly*" },
+                         ThreeBases(L"BraveSoftware\\Brave-Browser-Nightly\\Application\\brave.exe"),
+                         L"{LocalAppData}\\BraveSoftware\\Brave-Browser-Nightly\\User Data"));
+    v.push_back(Chromium(L"vivaldi", L"Vivaldi", L"vivaldi.exe", { L"Vivaldi", L"Vivaldi.*" },
+                         { L"{LocalAppData}\\Vivaldi\\Application\\vivaldi.exe", L"{ProgramFiles}\\Vivaldi\\Application\\vivaldi.exe",
+                           L"{ProgramFilesX86}\\Vivaldi\\Application\\vivaldi.exe" },
+                         L"{LocalAppData}\\Vivaldi\\User Data"));
+    v.push_back(Chromium(L"opera", L"Opera", L"", { L"OperaStable" },
+                         { L"{LocalAppData}\\Programs\\Opera\\opera.exe", L"{ProgramFiles}\\Opera\\opera.exe" }, L""));
+    v.push_back(Chromium(L"opera-gx", L"Opera GX", L"", { L"Opera GXStable" },
+                         { L"{LocalAppData}\\Programs\\Opera GX\\opera.exe", L"{ProgramFiles}\\Opera GX\\opera.exe" }, L""));
+    v.push_back(Chromium(L"chromium", L"Chromium", L"", { L"Chromium", L"Chromium.*" },
+                         { L"{LocalAppData}\\Chromium\\Application\\chrome.exe", L"{ProgramFiles}\\Chromium\\Application\\chrome.exe" },
+                         L"{LocalAppData}\\Chromium\\User Data"));
+    v.push_back(Chromium(L"chrome-beta", L"Chrome Beta", L"", { L"Google Chrome Beta*" },
+                         ThreeBases(L"Google\\Chrome Beta\\Application\\chrome.exe"), L"{LocalAppData}\\Google\\Chrome Beta\\User Data"));
+    v.push_back(Chromium(L"chrome-dev", L"Chrome Dev", L"", { L"Google Chrome Dev*" },
+                         ThreeBases(L"Google\\Chrome Dev\\Application\\chrome.exe"), L"{LocalAppData}\\Google\\Chrome Dev\\User Data"));
+    v.push_back(Chromium(L"chrome-canary", L"Chrome Canary", L"", { L"Google Chrome Canary*", L"Google Chrome SxS*" },
+                         { L"{LocalAppData}\\Google\\Chrome SxS\\Application\\chrome.exe" }, L"{LocalAppData}\\Google\\Chrome SxS\\User Data"));
+    return v;
+}
+
+}  // namespace
+
+const std::vector<BrowserDescriptor>& BuiltInBrowsers()
+{
+    static const std::vector<BrowserDescriptor> table = MakeBuiltIns();
+    return table;
 }
 
 static void ApplyDuplicateLabels(std::vector<Destination>& v)
@@ -38,25 +100,31 @@ static void ApplyDuplicateLabels(std::vector<Destination>& v)
     }
 }
 
-std::vector<Destination> MakeDestinations(Browser b, const fs::path& exe, const std::vector<ChromiumProfile>& profiles)
+static Destination BaseDestination(const BrowserDescriptor& b, const fs::path& exe)
+{
+    Destination d;
+    d.browserId = b.id;
+    d.browserName = b.name;
+    d.family = b.family;
+    d.exe = exe;
+    return d;
+}
+
+std::vector<Destination> MakeDestinations(const BrowserDescriptor& b, const fs::path& exe, const std::vector<ChromiumProfile>& profiles)
 {
     std::vector<Destination> out;
     for (const auto& p : profiles) {
-        Destination d;
-        d.browser = b;
-        d.exe = exe;
+        Destination d = BaseDestination(b, exe);
         d.hasProfile = true;
         d.name = p.name;
         d.profileDir = p.directory;
-        d.id = std::wstring(IdPrefix(b)) + L"/" + p.directory;
+        d.id = b.id + L"/" + p.directory;
         out.push_back(std::move(d));
     }
     if (out.empty()) {
-        Destination d;
-        d.browser = b;
-        d.exe = exe;
-        d.name = d.label = BrowserName(b);
-        d.id = IdPrefix(b);
+        Destination d = BaseDestination(b, exe);
+        d.name = d.label = b.name;
+        d.id = b.id;
         out.push_back(std::move(d));
     } else {
         ApplyDuplicateLabels(out);
@@ -72,27 +140,23 @@ static std::wstring FirefoxIdPath(const fs::path& iniDir, const fs::path& profil
     return profile.generic_wstring();
 }
 
-std::vector<Destination> MakeDestinations(const fs::path& exe, const fs::path& iniDir,
+std::vector<Destination> MakeDestinations(const BrowserDescriptor& b, const fs::path& exe, const fs::path& iniDir,
                                           const std::vector<FirefoxProfile>& profiles)
 {
     std::vector<Destination> out;
     for (const auto& p : profiles) {
-        Destination d;
-        d.browser = Browser::Firefox;
-        d.exe = exe;
+        Destination d = BaseDestination(b, exe);
         d.hasProfile = true;
         d.name = p.name;
         d.profilePath = p.path;
         d.profileDir = p.path.filename().wstring();
-        d.id = L"firefox/" + FirefoxIdPath(iniDir, p.path);
+        d.id = b.id + L"/" + FirefoxIdPath(iniDir, p.path);
         out.push_back(std::move(d));
     }
     if (out.empty()) {
-        Destination d;
-        d.browser = Browser::Firefox;
-        d.exe = exe;
-        d.name = d.label = L"Firefox";
-        d.id = L"firefox";
+        Destination d = BaseDestination(b, exe);
+        d.name = d.label = b.name;
+        d.id = b.id;
         out.push_back(std::move(d));
     } else {
         ApplyDuplicateLabels(out);
@@ -152,29 +216,45 @@ static std::wstring KnownFolder(const KNOWNFOLDERID& id)
     return r;
 }
 
-static const wchar_t* ExeName(Browser b)
-{
-    switch (b) {
-    case Browser::Chrome: return L"chrome.exe";
-    case Browser::Edge: return L"msedge.exe";
-    default: return L"firefox.exe";
-    }
-}
-
 static bool FileExists(const fs::path& p)
 {
     std::error_code ec;
     return !p.empty() && fs::is_regular_file(p, ec);
 }
 
-static fs::path FromAppPaths(Browser b)
+BrowserEnv BrowserEnv::System()
 {
-    std::wstring sub = std::wstring(L"Software\\Microsoft\\Windows\\CurrentVersion\\App Paths\\") + ExeName(b);
-    struct { HKEY root; REGSAM view; } order[] = {
-        { HKEY_CURRENT_USER, 0 }, { HKEY_LOCAL_MACHINE, KEY_WOW64_64KEY }, { HKEY_LOCAL_MACHINE, KEY_WOW64_32KEY } };
-    for (auto& o : order) {
+    BrowserEnv e;
+    e.programFiles = KnownFolder(FOLDERID_ProgramFiles);
+    e.programFilesX86 = KnownFolder(FOLDERID_ProgramFilesX86);
+    e.localAppData = KnownFolder(FOLDERID_LocalAppData);
+    e.roamingAppData = KnownFolder(FOLDERID_RoamingAppData);
+    e.appPaths = { { HKEY_CURRENT_USER, kAppPathsKey, 0 },
+                   { HKEY_LOCAL_MACHINE, kAppPathsKey, KEY_WOW64_64KEY },
+                   { HKEY_LOCAL_MACHINE, kAppPathsKey, KEY_WOW64_32KEY } };
+    e.clients = { { HKEY_CURRENT_USER, kClientsKey, 0 }, { HKEY_LOCAL_MACHINE, kClientsKey, 0 } };
+    return e;
+}
+
+// Replaces a leading {Token}; returns empty when the token's folder is unknown.
+static std::wstring ExpandTokens(const std::wstring& s, const BrowserEnv& env)
+{
+    struct { const wchar_t* token; const std::wstring* value; } tokens[] = {
+        { L"{ProgramFiles}", &env.programFiles }, { L"{ProgramFilesX86}", &env.programFilesX86 },
+        { L"{LocalAppData}", &env.localAppData }, { L"{RoamingAppData}", &env.roamingAppData } };
+    for (auto& t : tokens) {
+        size_t n = wcslen(t.token);
+        if (s.compare(0, n, t.token) == 0) return t.value->empty() ? std::wstring() : *t.value + s.substr(n);
+    }
+    return s;
+}
+
+static fs::path FromAppPaths(const BrowserDescriptor& b, const BrowserEnv& env)
+{
+    if (b.appPathsExe.empty()) return {};
+    for (const auto& loc : env.appPaths) {
         std::wstring v;
-        if (ReadDefaultString(o.root, sub, o.view, v)) {
+        if (ReadDefaultString(loc.root, loc.subKey + L"\\" + b.appPathsExe, loc.view, v)) {
             std::wstring exe = ParseCommandExe(v);
             if (FileExists(exe)) return exe;
         }
@@ -182,84 +262,98 @@ static fs::path FromAppPaths(Browser b)
     return {};
 }
 
-static std::wstring FirefoxClientKey(HKEY root)
+static bool ClientKeyMatches(const BrowserDescriptor& b, const wchar_t* name, DWORD length)
 {
-    HKEY key;
-    if (RegOpenKeyExW(root, L"Software\\Clients\\StartMenuInternet", 0, KEY_READ, &key) != ERROR_SUCCESS) return {};
-    std::wstring found;
-    wchar_t name[256];
-    for (DWORD i = 0;; ++i) {
-        DWORD n = ARRAYSIZE(name);
-        if (RegEnumKeyExW(key, i, name, &n, nullptr, nullptr, nullptr, nullptr) != ERROR_SUCCESS) break;
-        if (n >= 8 && _wcsnicmp(name, L"Firefox-", 8) == 0) { found = name; break; }
-    }
-    RegCloseKey(key);
-    return found;
-}
-
-static fs::path FromStartMenuInternet(Browser b)
-{
-    for (HKEY root : { HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE }) {
-        std::wstring name;
-        if (b == Browser::Chrome) name = L"Google Chrome";
-        else if (b == Browser::Edge) name = L"Microsoft Edge";
-        else name = FirefoxClientKey(root);
-        if (name.empty()) continue;
-        std::wstring v;
-        if (ReadDefaultString(root, L"Software\\Clients\\StartMenuInternet\\" + name + L"\\shell\\open\\command", 0, v)) {
-            std::wstring exe = ParseCommandExe(v);
-            if (FileExists(exe)) return exe;
+    for (const auto& pattern : b.clientKeys) {
+        if (!pattern.empty() && pattern.back() == L'*') {
+            size_t n = pattern.size() - 1;
+            if (length >= n && _wcsnicmp(name, pattern.c_str(), n) == 0) return true;
+        } else if (length == pattern.size() && _wcsnicmp(name, pattern.c_str(), length) == 0) {
+            return true;
         }
     }
-    return {};
+    return false;
 }
 
-static fs::path FromStandardPaths(Browser b)
+static fs::path FromStartMenuInternet(const BrowserDescriptor& b, const BrowserEnv& env)
 {
-    std::wstring pf = KnownFolder(FOLDERID_ProgramFiles), pf86 = KnownFolder(FOLDERID_ProgramFilesX86),
-                 local = KnownFolder(FOLDERID_LocalAppData);
-    std::vector<fs::path> c;
-    auto add = [&](const std::wstring& base, const wchar_t* rel) { if (!base.empty()) c.push_back(fs::path(base) / rel); };
-    switch (b) {
-    case Browser::Chrome:
-        add(pf, L"Google\\Chrome\\Application\\chrome.exe");
-        add(pf86, L"Google\\Chrome\\Application\\chrome.exe");
-        add(local, L"Google\\Chrome\\Application\\chrome.exe");
-        break;
-    case Browser::Edge:
-        add(pf86, L"Microsoft\\Edge\\Application\\msedge.exe");
-        add(pf, L"Microsoft\\Edge\\Application\\msedge.exe");
-        break;
-    default:
-        add(pf, L"Mozilla Firefox\\firefox.exe");
-        add(pf86, L"Mozilla Firefox\\firefox.exe");
-        break;
+    if (b.clientKeys.empty()) return {};
+    for (const auto& loc : env.clients) {
+        HKEY key;
+        if (RegOpenKeyExW(loc.root, loc.subKey.c_str(), 0, KEY_READ | loc.view, &key) != ERROR_SUCCESS) continue;
+        fs::path found;
+        wchar_t name[256];
+        for (DWORD i = 0; found.empty(); ++i) {
+            DWORD n = ARRAYSIZE(name);
+            if (RegEnumKeyExW(key, i, name, &n, nullptr, nullptr, nullptr, nullptr) != ERROR_SUCCESS) break;
+            if (!ClientKeyMatches(b, name, n)) continue;
+            std::wstring v;
+            if (ReadDefaultString(loc.root, loc.subKey + L"\\" + name + L"\\shell\\open\\command", loc.view, v)) {
+                std::wstring exe = ParseCommandExe(v);
+                if (FileExists(exe)) found = exe;
+            }
+        }
+        RegCloseKey(key);
+        if (!found.empty()) return found;
     }
-    for (auto& p : c) if (FileExists(p)) return p;
     return {};
 }
 
-fs::path FindBrowserExe(Browser b)
+fs::path FindBrowserExe(const BrowserDescriptor& b, const BrowserEnv& env)
 {
-    if (auto p = FromAppPaths(b); !p.empty()) return p;
-    if (auto p = FromStartMenuInternet(b); !p.empty()) return p;
-    return FromStandardPaths(b);
+    if (!b.exe.empty()) return FileExists(b.exe) ? b.exe : fs::path();
+    if (auto p = FromAppPaths(b, env); !p.empty()) return p;
+    if (auto p = FromStartMenuInternet(b, env); !p.empty()) return p;
+    for (const auto& s : b.standardPaths) {
+        std::wstring expanded = ExpandTokens(s, env);
+        if (!expanded.empty() && FileExists(expanded)) return expanded;
+    }
+    return {};
 }
 
-std::vector<Destination> DiscoverDestinations()
+static std::wstring NormalizedKey(const fs::path& p)
 {
+    std::wstring s = p.lexically_normal().wstring();
+    std::transform(s.begin(), s.end(), s.begin(), [](wchar_t c) { return static_cast<wchar_t>(towlower(c)); });
+    return s;
+}
+
+std::vector<Destination> DiscoverDestinations(const BrowserEnv& env)
+{
+    struct Group { std::wstring name, id; std::vector<Destination> rows; };
+    std::vector<Group> groups;
+    std::vector<std::wstring> seenExes;
+    for (const BrowserDescriptor& b : BuiltInBrowsers()) {
+        fs::path exe = FindBrowserExe(b, env);
+        if (exe.empty()) continue;
+        const std::wstring key = NormalizedKey(exe);
+        if (std::find(seenExes.begin(), seenExes.end(), key) != seenExes.end()) continue;
+        seenExes.push_back(key);
+
+        Group g{ b.name, b.id, {} };
+        if (b.family == BrowserFamily::Firefox) {
+            const std::wstring ini = ExpandTokens(b.profilesIni, env);
+            const fs::path iniPath(ini);
+            g.rows = MakeDestinations(b, exe, iniPath.parent_path(),
+                                      ini.empty() ? std::vector<FirefoxProfile>{} : ReadFirefoxProfiles(iniPath));
+        } else {
+            const std::wstring root = ExpandTokens(b.userDataRoot, env);
+            g.rows = MakeDestinations(b, exe, root.empty() ? std::vector<ChromiumProfile>{} : ReadChromiumProfiles(root));
+        }
+        groups.push_back(std::move(g));
+    }
+
+    // Chrome, Edge and Firefox keep their place; every other browser follows, sorted by name.
+    auto pinnedEnd = std::stable_partition(groups.begin(), groups.end(), [](const Group& g) {
+        return g.id == L"chrome" || g.id == L"edge" || g.id == L"firefox";
+    });
+    std::sort(pinnedEnd, groups.end(), [](const Group& x, const Group& y) {
+        if (int c = NaturalCompare(x.name, y.name)) return c < 0;
+        return x.id < y.id;
+    });
+
     std::vector<Destination> all;
-    auto append = [&](std::vector<Destination>&& v) { for (auto& d : v) all.push_back(std::move(d)); };
-
-    std::wstring local = KnownFolder(FOLDERID_LocalAppData);
-    if (auto exe = FindBrowserExe(Browser::Chrome); !exe.empty())
-        append(MakeDestinations(Browser::Chrome, exe, ReadChromiumProfiles(fs::path(local) / L"Google\\Chrome\\User Data")));
-    if (auto exe = FindBrowserExe(Browser::Edge); !exe.empty())
-        append(MakeDestinations(Browser::Edge, exe, ReadChromiumProfiles(fs::path(local) / L"Microsoft\\Edge\\User Data")));
-    if (auto exe = FindBrowserExe(Browser::Firefox); !exe.empty()) {
-        fs::path dir = fs::path(KnownFolder(FOLDERID_RoamingAppData)) / L"Mozilla\\Firefox";
-        append(MakeDestinations(exe, dir, ReadFirefoxProfiles(dir / L"profiles.ini")));
-    }
+    for (auto& g : groups) for (auto& d : g.rows) all.push_back(std::move(d));
     return all;
 }
 
@@ -288,13 +382,15 @@ std::wstring QuoteArg(std::wstring_view arg)
 std::wstring BuildCommandLine(const Destination& d, std::wstring_view url)
 {
     std::wstring cmd = QuoteArg(d.exe.wstring());
-    if (d.browser == Browser::Firefox) {
+    if (d.family == BrowserFamily::Firefox) {
         if (!d.hasProfile) cmd += L" -url " + QuoteArg(url);
         else if (d.duplicateName) cmd += L" --profile " + QuoteArg(d.profilePath.wstring()) + L" -url " + QuoteArg(url);
         else cmd += L" -P " + QuoteArg(d.name) + L" -url " + QuoteArg(url);
-    } else {
+    } else if (d.family == BrowserFamily::Chromium) {
         if (d.hasProfile) cmd += L" --profile-directory=" + QuoteArg(d.profileDir);
         cmd += L" -- " + QuoteArg(url);
+    } else {
+        cmd += L" " + QuoteArg(url);
     }
     return cmd;
 }
