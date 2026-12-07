@@ -78,6 +78,7 @@ If you move the exe, start it once from the new location and it updates its regi
 - Click a link in any app. The picker opens at the cursor, with your profiles grouped by browser: Chrome, Edge and Firefox first, then the other installed browsers by name. Browsers without profile support appear as a single row. Click a profile or press **1**–**9**.
 - The last browser you chose is moved to the top with a checkmark and the **1** shortcut. Every link still prompts you.
 - **Discard** closes the picker without opening the link and becomes your remembered **1** choice. **Esc** or a click outside dismisses the picker and keeps your previous choice.
+- Press and release a digit (or click the row) to open the link once. **Hold** a digit for about 0.4 seconds to open that row's **Always** sub menu instead. Rows that have a sub menu show a ▸ arrow next to the digit; Discard has none. The numpad digits work too.
 - Hold **Shift** while clicking a link to skip redirect rules and always show the picker.
 - Click the tray icon for **Settings**; right-click it for the shortcuts, **Choose Browser for Copied Link…** and **Quit**. The Profiles tab hides profiles from the picker.
 - Starting `ChooseBrowser.exe` again while it runs opens Settings in the running copy.
@@ -94,6 +95,27 @@ A rule can combine these conditions, and all enabled ones must match:
 
 If a rule's target is missing or hidden, the picker is shown and the rule is flagged in Settings. The **Last link** line on the Rules tab shows the app and title detected for the most recent link, to help you write app and title rules. It is kept in memory only.
 
+## Always sub menus
+
+Each profile row (including the remembered row 1) has a sub menu that saves a redirect rule and opens the link in that profile. Open it by holding the row's digit, pressing **Right arrow** on the row, clicking the ▸ arrow at the right edge of the row, or hovering over the row. Pressing **Enter** or clicking the rest of the row opens the link once and saves nothing.
+
+Inside the sub menu, press the letter shown on a row (case-insensitive) or use the arrow keys and Enter. **Left** or **Esc** closes it. Digits still act on the main rows. For a link to `https://www.mydomain.com/x` opened by `outlook.exe`:
+
+| Key | Option | Rule |
+|---|---|---|
+| **D** | Always for www.mydomain.com | URL host |
+| **S** | Always for \*.mydomain.com | URL wildcard `*.mydomain.com/*` |
+| **A** | Always for outlook.exe | Source app |
+| **W** | Always for this window | App and window title |
+| **E**, **R** | The host or subdomain, from this app | URL and app |
+| **Q**, **F** | The host or subdomain, in this window | URL, app and window title |
+
+Options that cannot apply are left out or greyed: the host and subdomain rows are left out for IPv6 addresses, and the subdomain rows also when the host has fewer than three labels or is an IP address. App rows are greyed ("this app (unknown)") when the source app is unknown, and window rows when the window title is unknown as well.
+
+The window options first ask which part of the title to match, pre-filled with the full title. Edit it down to the stable part, such as the workspace name. The text is matched as a substring and cannot be empty. Cancel opens the link once and saves no rule.
+
+The new rule is placed at the **top** of the Rules list, so it wins over older rules, and an open Rules tab is refreshed. If a rule with the same conditions already exists, only its target is changed and it keeps its place. Choosing an option also makes that profile your remembered choice.
+
 ## Ctrl-click
 
 Select **Enable Ctrl-Click** on the General tab, then hold **Ctrl** and left-click a link in a browser or another app to pick where it opens. The feature reads the link through Windows UI Automation, so it only works where the app exposes the link address. It installs a low-level mouse hook, and only while enabled; nothing runs when it is off. If you get the app's own menu or a normal Ctrl-click, copy the link address and use **Choose Browser for Copied Link…**.
@@ -106,6 +128,8 @@ Choose Browser reads profile names from the user-data folders of Chrome, Edge, B
 
 - **Source app and title detection is best effort.** It uses the program that launched Choose Browser. Links routed through a broker (Store apps), through `explorer.exe`, or from an app that exits at once can have an unknown source, and app and title rules never match an unknown source. Links from **Choose Browser for Copied Link…** chosen from the tray usually have an unknown source.
 - **Ctrl-click** does nothing over windows running as administrator. A Ctrl-click that is not on a link is delayed by up to 200 ms. The first Ctrl-click in a Chromium browser after it starts may miss the link while the browser builds its accessibility tree; use the copied-link command in that case.
+- **Wildcard rules made from the sub menu** (`*.mydomain.com/*`) match a URL with no path (`https://www.mydomain.com` or `https://www.mydomain.com?x=1`). A URL with an explicit port, such as `www.mydomain.com:8080/…`, does not match. Because `*` also matches `/`, a link whose path contains `.mydomain.com/` matches too, and opens in the chosen profile instead of showing the picker.
+- **Holding a digit** opens the sub menu, so top-row digits now work without Shift on layouts such as AZERTY.
 - **Opera and Opera GX** are launched without a profile choice: they keep their data outside a standard Chromium user-data folder, so they appear as one row each.
 - **Other browsers found through `StartMenuInternet`** are shown as a single no-profile row and opened with the link as the only argument. Their own default profile is used.
 - Only Firefox profiles listed in `profiles.ini` are found. Profiles made only with Firefox's newer profile manager may not appear.
