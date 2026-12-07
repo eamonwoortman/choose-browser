@@ -14,6 +14,7 @@ struct PickerRow {
     bool checked = false;
     bool enabled = true;
     int destIndex = -1;     // index into the destinations passed to BuildPickerModel
+    bool hasSubmenu = false;  // Remembered and Destination rows open an always-rule sub menu
 };
 
 // Selection ID stored as the remembered choice when the user picks Discard.

@@ -52,6 +52,7 @@ std::vector<PickerRow> BuildPickerModel(std::wstring_view host, const std::vecto
         r.key = takeKey();
         r.checked = true;
         r.destIndex = remembered;
+        r.hasSubmenu = true;
         rows.push_back(r);
         rows.push_back({ PickerRowKind::Separator });
     }
@@ -84,6 +85,7 @@ std::vector<PickerRow> BuildPickerModel(std::wstring_view host, const std::vecto
             r.text = EscapeAmp(destinations[i].label);
             r.key = takeKey();
             r.destIndex = i;
+            r.hasSubmenu = true;
             rows.push_back(r);
         }
     }
