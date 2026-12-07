@@ -60,9 +60,17 @@ bool UrlWildcardMatches(const std::wstring& pattern, const WebUrl& url)
     if (p.empty()) return false;
     std::wstring full = Fold(url.full);
     std::wstring_view target = full;
+    std::wstring schemeless;
     if (p.find(L"://") == std::wstring::npos) {
         size_t s = target.find(L"://");
         if (s != std::wstring_view::npos) target.remove_prefix(s + 3);
+        size_t authEnd = target.find_first_of(L"/?#");
+        if (authEnd == std::wstring_view::npos || target[authEnd] != L'/') {
+            schemeless.assign(target.substr(0, authEnd));
+            schemeless += L'/';
+            if (authEnd != std::wstring_view::npos) schemeless.append(target.substr(authEnd));
+            target = schemeless;
+        }
     }
     if (FoldedWildcard(p, target)) return true;
     if (p.size() > 2 && p[0] == L'*' && p[1] == L'.') return FoldedWildcard(std::wstring_view(p).substr(2), target);
