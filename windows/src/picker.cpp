@@ -382,6 +382,14 @@ void ShowTipFor(HMENU menu, UINT index)
         SendMessageW(g_tip, TTM_UPDATETIPTEXTW, 0, reinterpret_cast<LPARAM>(&ti));
         SendMessageW(g_tip, TTM_TRACKPOSITION, 0, MAKELPARAM(rc.left, rc.bottom + Scaled(2)));
         SendMessageW(g_tip, TTM_TRACKACTIVATE, TRUE, reinterpret_cast<LPARAM>(&ti));
+        RECT tipRc{};
+        if (GetWindowRect(g_tip, &tipRc)) {
+            MONITORINFO mi{sizeof(mi)};
+            GetMonitorInfoW(MonitorFromRect(&rc, MONITOR_DEFAULTTONEAREST), &mi);
+            const int above = rc.top - (tipRc.bottom - tipRc.top) - Scaled(2);
+            if (above >= mi.rcMonitor.top)
+                SendMessageW(g_tip, TTM_TRACKPOSITION, 0, MAKELPARAM(rc.left, above));
+        }
         SetWindowPos(g_tip, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
         return;
     }
