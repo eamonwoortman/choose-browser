@@ -109,10 +109,11 @@ Inside the sub menu, press the letter shown on a row (case-insensitive) or use t
 | **W** | Always for this window | App and window title |
 | **E**, **R** | The host or subdomain, from this app | URL and app |
 | **Q**, **F** | The host or subdomain, in this window | URL, app and window title |
+| **T** | Always for the first part of the window title | App and window title |
 
 Options that cannot apply are left out or greyed: the host and subdomain rows are left out for IPv6 addresses, and the subdomain rows also when the host has fewer than three labels or is an IP address. App rows are greyed ("this app (unknown)") when the source app is unknown, and window rows when the window title is unknown as well.
 
-The window options first ask which part of the title to match, pre-filled with the full title. Edit it down to the stable part, such as the workspace name. The text is matched as a substring and cannot be empty. Cancel opens the link once and saves no rule.
+The window options first ask which part of the title to match. When the title has three or more parts separated by " - ", such as `my-channel-name (Channel) - MyWorkspace - Slack`, the prompt (and the **W** row) uses the second part, `MyWorkspace`, and **T** offers the first part. Shorter titles are pre-filled with the full title and have no **T** row. Edit the text down to the stable part if needed. The text is matched as a substring and cannot be empty. Cancel opens the link once and saves no rule.
 
 The new rule is placed at the **top** of the Rules list, so it wins over older rules, and an open Rules tab is refreshed. If a rule with the same conditions already exists, only its target is changed and it keeps its place. Choosing an option also makes that profile your remembered choice.
 
