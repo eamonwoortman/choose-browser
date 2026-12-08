@@ -384,6 +384,8 @@ void ShowTipFor(HMENU menu, UINT index)
 
 HWND CreateTip(HWND owner)
 {
+    INITCOMMONCONTROLSEX icc{sizeof(icc), ICC_WIN95_CLASSES};
+    InitCommonControlsEx(&icc);
     HWND tip = CreateWindowExW(WS_EX_TOPMOST | WS_EX_NOACTIVATE, TOOLTIPS_CLASSW, nullptr,
                                WS_POPUP | TTS_NOPREFIX | TTS_ALWAYSTIP, CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT,
                                CW_USEDEFAULT, owner, nullptr, nullptr, nullptr);
@@ -605,8 +607,16 @@ void HandlePickerMenuSelect(WPARAM wParam, LPARAM lParam)
     g_selIndex = LOWORD(wParam);
     g_selFlags = HIWORD(wParam);
     g_selMenu = reinterpret_cast<HMENU>(lParam);
+    // For a non-popup item WM_MENUSELECT carries the command id, not the position.
+    UINT position = static_cast<UINT>(-1);
     if (g_selMenu && !(g_selFlags & MF_POPUP) && g_selFlags != 0xFFFF)
-        ShowTipFor(g_selMenu, g_selIndex);
+        for (int i = 0, n = GetMenuItemCount(g_selMenu); i < n; ++i)
+            if (GetMenuItemID(g_selMenu, i) == g_selIndex) {
+                position = static_cast<UINT>(i);
+                break;
+            }
+    if (position != static_cast<UINT>(-1))
+        ShowTipFor(g_selMenu, position);
     else
         HideTip();
 }
