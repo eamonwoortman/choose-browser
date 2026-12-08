@@ -28,9 +28,12 @@ struct KeyPosition {
     bool hasSubmenu;
 };
 
+struct RowItem;
+
 struct SubMenu {
     HMENU menu;
     std::vector<std::pair<wchar_t, bool>> letters;  // per position: upper-case letter (0 for the separator), enabled
+    std::vector<const RowItem*> items;              // per position
 };
 
 struct RowInfo {
@@ -77,6 +80,7 @@ struct Palette {
 std::vector<std::unique_ptr<RowItem>> g_rows;  // owner-draw item data, alive while the menu runs
 HFONT g_font = nullptr;
 HFONT g_glyphFont = nullptr;
+HWND g_tip = nullptr;  // tooltip with the full text of a truncated sub menu item, alive while the menu runs
 Palette g_palette{};
 
 Palette PaletteFor(bool dark)
@@ -323,6 +327,79 @@ HBITMAP IconFor(const std::filesystem::path& exe)
     return bmp;
 }
 
+// The rect a row's label is drawn in, shared by the painter and the truncation check.
+RECT TextRectFor(const RowItem& item, const RECT& rc)
+{
+    const int checkLeft = rc.left + Scaled(4);
+    const int iconLeft = checkLeft + Scaled(20);
+    const int textLeft = item.isSubRow ? checkLeft + Scaled(4) : iconLeft + GetSystemMetrics(SM_CXSMICON) + Scaled(8);
+    const bool mainKeyed = !item.isSubRow && (item.key > 0 || item.arrow);
+    return {textLeft, rc.top, rc.right - Scaled(12) - (mainKeyed ? Scaled(20) : 0), rc.bottom};
+}
+
+bool IsTruncated(const RowItem& item, const RECT& rc)
+{
+    const RECT tr = TextRectFor(item, rc);
+    RECT calc{};
+    HDC dc = GetDC(nullptr);
+    HGDIOBJ old = SelectObject(dc, g_font);
+    DrawTextW(dc, item.text.c_str(), static_cast<int>(item.text.size()), &calc,
+              DT_SINGLELINE | DT_CALCRECT | DT_HIDEPREFIX);
+    SelectObject(dc, old);
+    ReleaseDC(nullptr, dc);
+    return calc.right - calc.left > tr.right - tr.left;
+}
+
+void HideTip()
+{
+    if (!g_tip) return;
+    TOOLINFOW ti{};
+    ti.cbSize = sizeof(ti);
+    ti.hwnd = g_owner;
+    ti.uId = 1;
+    SendMessageW(g_tip, TTM_TRACKACTIVATE, FALSE, reinterpret_cast<LPARAM>(&ti));
+}
+
+void ShowTipFor(HMENU menu, UINT index)
+{
+    HideTip();
+    if (!g_tip) return;
+    for (const SubMenu& sub : g_subMenus) {
+        if (sub.menu != menu) continue;
+        if (index >= sub.items.size() || !sub.items[index] || sub.items[index]->kind == PickerRowKind::Separator) return;
+        RECT rc{};
+        if (!GetMenuItemRect(nullptr, menu, index, &rc) || !IsTruncated(*sub.items[index], rc)) return;
+        TOOLINFOW ti{};
+        ti.cbSize = sizeof(ti);
+        ti.hwnd = g_owner;
+        ti.uId = 1;
+        ti.lpszText = const_cast<wchar_t*>(sub.items[index]->text.c_str());
+        SendMessageW(g_tip, TTM_UPDATETIPTEXTW, 0, reinterpret_cast<LPARAM>(&ti));
+        SendMessageW(g_tip, TTM_TRACKPOSITION, 0, MAKELPARAM(rc.left, rc.bottom + Scaled(2)));
+        SendMessageW(g_tip, TTM_TRACKACTIVATE, TRUE, reinterpret_cast<LPARAM>(&ti));
+        SetWindowPos(g_tip, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        return;
+    }
+}
+
+HWND CreateTip(HWND owner)
+{
+    HWND tip = CreateWindowExW(WS_EX_TOPMOST | WS_EX_NOACTIVATE, TOOLTIPS_CLASSW, nullptr,
+                               WS_POPUP | TTS_NOPREFIX | TTS_ALWAYSTIP, CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT,
+                               CW_USEDEFAULT, owner, nullptr, nullptr, nullptr);
+    if (!tip) return nullptr;
+    wchar_t empty[] = L"";
+    TOOLINFOW ti{};
+    ti.cbSize = sizeof(ti);
+    ti.uFlags = TTF_TRACK | TTF_ABSOLUTE;
+    ti.hwnd = owner;
+    ti.uId = 1;
+    ti.lpszText = empty;
+    SendMessageW(tip, TTM_ADDTOOLW, 0, reinterpret_cast<LPARAM>(&ti));
+    SendMessageW(tip, TTM_SETMAXTIPWIDTH, 0, 600);
+    return tip;
+}
+
 HMENU BuildSubMenu(const std::vector<AlwaysOption>& options, int destIndex, HBRUSH back)
 {
     HMENU sub = CreatePopupMenu();
@@ -349,6 +426,7 @@ HMENU BuildSubMenu(const std::vector<AlwaysOption>& options, int destIndex, HBRU
         if (!separator)
             mii.wID = kAlwaysBase + static_cast<UINT>(destIndex) * kAlwaysStride + static_cast<UINT>(option.kind);
         mii.dwItemData = reinterpret_cast<ULONG_PTR>(item.get());
+        info.items.push_back(item.get());
         g_rows.push_back(std::move(item));
         InsertMenuItemW(sub, position++, TRUE, &mii);
         info.letters.push_back({static_cast<wchar_t>(std::towupper(option.letter)), option.enabled});
@@ -433,6 +511,7 @@ PickerResult ShowPicker(HWND owner, const std::vector<PickerRow>& model, const s
         ++position;
     }
     g_menu = menu;
+    g_tip = CreateTip(owner);
 
     HHOOK hook = SetWindowsHookExW(WH_CALLWNDPROC, MenuCreateHook, nullptr, GetCurrentThreadId());
     HHOOK filter = SetWindowsHookExW(WH_MSGFILTER, MenuMsgFilter, nullptr, GetCurrentThreadId());
@@ -443,6 +522,8 @@ PickerResult ShowPicker(HWND owner, const std::vector<PickerRow>& model, const s
     if (hook) UnhookWindowsHookEx(hook);
     if (filter) UnhookWindowsHookEx(filter);
     ResetPending();
+    if (g_tip) DestroyWindow(g_tip);
+    g_tip = nullptr;
 
     const int onceDest = g_onceDest;
     g_menu = nullptr;
@@ -524,6 +605,10 @@ void HandlePickerMenuSelect(WPARAM wParam, LPARAM lParam)
     g_selIndex = LOWORD(wParam);
     g_selFlags = HIWORD(wParam);
     g_selMenu = reinterpret_cast<HMENU>(lParam);
+    if (g_selMenu && !(g_selFlags & MF_POPUP) && g_selFlags != 0xFFFF)
+        ShowTipFor(g_selMenu, g_selIndex);
+    else
+        HideTip();
 }
 
 bool HandlePickerMeasureItem(MEASUREITEMSTRUCT* mis)
@@ -595,10 +680,9 @@ bool HandlePickerDrawItem(const DRAWITEMSTRUCT* dis)
     const int icon = GetSystemMetrics(SM_CXSMICON);
     const int checkLeft = rc.left + Scaled(4);
     const int iconLeft = checkLeft + Scaled(20);
-    const int textLeft = item->isSubRow ? checkLeft + Scaled(4) : iconLeft + icon + Scaled(8);
     // Main rows reserve the arrow column so the digits line up whether or not a row has an arrow.
-    const bool mainKeyed = !item->isSubRow && (item->key > 0 || item->arrow);
-    const int arrowWidth = mainKeyed ? Scaled(20) : 0;
+    RECT tr = TextRectFor(*item, rc);
+    const int arrowWidth = rc.right - Scaled(12) - tr.right;
     const COLORREF fg = interactive ? g_palette.text : g_palette.dim;
 
     SetBkMode(dc, TRANSPARENT);
@@ -623,7 +707,6 @@ bool HandlePickerDrawItem(const DRAWITEMSTRUCT* dis)
     }
 
     SelectObject(dc, g_font);
-    RECT tr{textLeft, rc.top, rc.right - Scaled(12) - arrowWidth, rc.bottom};
     DrawTextW(dc, item->text.c_str(), static_cast<int>(item->text.size()), &tr,
               DT_SINGLELINE | DT_VCENTER | DT_LEFT | DT_END_ELLIPSIS | DT_HIDEPREFIX);
     if (item->key > 0) {
