@@ -64,6 +64,7 @@ std::map<std::wstring, HBITMAP> g_icons;  // process-lifetime cache; entries may
 struct RowItem {
     PickerRowKind kind;
     std::wstring text;
+    std::wstring fullText;  // untruncated label ('&' escaped) when text was shortened before drawing
     int key;
     bool checked;
     bool enabled;
@@ -368,12 +369,16 @@ void ShowTipFor(HMENU menu, UINT index)
         if (sub.menu != menu) continue;
         if (index >= sub.items.size() || !sub.items[index] || sub.items[index]->kind == PickerRowKind::Separator) return;
         RECT rc{};
-        if (!GetMenuItemRect(nullptr, menu, index, &rc) || !IsTruncated(*sub.items[index], rc)) return;
+        const RowItem& row = *sub.items[index];
+        if (!GetMenuItemRect(nullptr, menu, index, &rc)) return;
+        if (row.fullText.empty() && !IsTruncated(row, rc)) return;
+        std::wstring tip = row.fullText.empty() ? row.text : row.fullText;
+        for (size_t at = tip.find(L"&&"); at != std::wstring::npos; at = tip.find(L"&&", at + 1)) tip.erase(at, 1);
         TOOLINFOW ti{};
         ti.cbSize = sizeof(ti);
         ti.hwnd = g_owner;
         ti.uId = 1;
-        ti.lpszText = const_cast<wchar_t*>(sub.items[index]->text.c_str());
+        ti.lpszText = tip.data();
         SendMessageW(g_tip, TTM_UPDATETIPTEXTW, 0, reinterpret_cast<LPARAM>(&ti));
         SendMessageW(g_tip, TTM_TRACKPOSITION, 0, MAKELPARAM(rc.left, rc.bottom + Scaled(2)));
         SendMessageW(g_tip, TTM_TRACKACTIVATE, TRUE, reinterpret_cast<LPARAM>(&ti));
@@ -417,7 +422,7 @@ HMENU BuildSubMenu(const std::vector<AlwaysOption>& options, int destIndex, HBRU
     for (const AlwaysOption& option : options) {
         const bool separator = option.IsSeparator();
         auto item = std::make_unique<RowItem>(
-            RowItem{separator ? PickerRowKind::Separator : PickerRowKind::Destination, option.text, 0, false,
+            RowItem{separator ? PickerRowKind::Separator : PickerRowKind::Destination, option.text, option.fullText, 0, false,
                     option.enabled && !separator, nullptr, option.letter, false, true});
 
         MENUITEMINFOW mii{};
@@ -442,7 +447,7 @@ void AddRow(HMENU menu, const PickerRow& row, const std::vector<Destination>& de
 {
     const bool hasDest = row.destIndex >= 0 && row.destIndex < static_cast<int>(dests.size());
     const bool showIcon = row.kind == PickerRowKind::GroupHeader || row.kind == PickerRowKind::Remembered;
-    auto item = std::make_unique<RowItem>(RowItem{row.kind, row.text, row.key, row.checked, row.enabled,
+    auto item = std::make_unique<RowItem>(RowItem{row.kind, row.text, std::wstring(), row.key, row.checked, row.enabled,
                                                   hasDest && showIcon ? IconFor(dests[row.destIndex].exe) : nullptr,
                                                   0, false, false});
 

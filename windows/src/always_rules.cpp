@@ -148,17 +148,21 @@ std::vector<AlwaysOption> BuildAlwaysOptions(const WebUrl& url, const SourceCont
     const std::wstring exe = appKnown ? EscapeAmp(Trim(source.exe)) : L"this app (unknown)";
     const std::wstring host = EscapeAmp(url.host);
     const std::wstring sub = subPattern ? EscapeAmp(*subPattern) : std::wstring();
-    const std::wstring win30 =
-        windowKnown ? L"window \"" + EscapeAmp(TitlePreview(title, 30)) + L"\"" : std::wstring(L"this window (unknown)");
-    const std::wstring winFirst30 =
-        hasFirst ? L"window \"" + EscapeAmp(TitlePreview(firstTitle, 30)) + L"\"" : std::wstring();
-    const std::wstring win12 =
-        windowKnown ? L"window \"" + EscapeAmp(TitlePreview(title, 12)) + L"\"" : std::wstring(L"this window (unknown)");
+    auto win = [&](const std::wstring& t, size_t maxUnits) {
+        return L"window \"" + EscapeAmp(maxUnits ? TitlePreview(t, maxUnits) : t) + L"\"";
+    };
+    const std::wstring unknownWin = L"this window (unknown)";
+    const std::wstring win30 = windowKnown ? win(title, 30) : unknownWin;
+    const std::wstring winFirst30 = hasFirst ? win(firstTitle, 30) : std::wstring();
+    const std::wstring win12 = windowKnown ? win(title, 12) : unknownWin;
+    const std::wstring winFull = windowKnown ? win(title, 0) : unknownWin;
+    const std::wstring winFirstFull = hasFirst ? win(firstTitle, 0) : std::wstring();
 
-    auto make = [](AlwaysKind kind, wchar_t letter, std::wstring text, bool enabled) {
+    auto make = [](AlwaysKind kind, wchar_t letter, std::wstring text, std::wstring full, bool enabled) {
         AlwaysOption o;
         o.kind = kind;
         o.letter = letter;
+        if (full != text) o.fullText = std::move(full);
         o.text = std::move(text);
         o.enabled = enabled;
         o.needsTitle = UsesTitle(kind);
@@ -166,16 +170,16 @@ std::vector<AlwaysOption> BuildAlwaysOptions(const WebUrl& url, const SourceCont
     };
 
     std::vector<AlwaysOption> first, second;
-    if (hostUsable) first.push_back(make(AlwaysKind::Host, L'D', L"Always for " + host, true));
-    if (subPattern) first.push_back(make(AlwaysKind::Subdomains, L'S', L"Always for " + sub, true));
-    first.push_back(make(AlwaysKind::App, L'A', L"Always for " + exe, appKnown));
-    first.push_back(make(AlwaysKind::Window, L'W', L"Always for " + win30, windowKnown));
-    if (hostUsable) second.push_back(make(AlwaysKind::HostApp, L'E', host + L" from " + exe, appKnown));
-    if (subPattern) second.push_back(make(AlwaysKind::SubdomainsApp, L'R', sub + L" from " + exe, appKnown));
-    if (hostUsable) second.push_back(make(AlwaysKind::HostWindow, L'Q', host + L" in " + win12, windowKnown));
-    if (subPattern) second.push_back(make(AlwaysKind::SubdomainsWindow, L'F', sub + L" in " + win12, windowKnown));
+    if (hostUsable) first.push_back(make(AlwaysKind::Host, L'D', L"Always for " + host, L"Always for " + host, true));
+    if (subPattern) first.push_back(make(AlwaysKind::Subdomains, L'S', L"Always for " + sub, L"Always for " + sub, true));
+    first.push_back(make(AlwaysKind::App, L'A', L"Always for " + exe, L"Always for " + exe, appKnown));
+    first.push_back(make(AlwaysKind::Window, L'W', L"Always for " + win30, L"Always for " + winFull, windowKnown));
+    if (hostUsable) second.push_back(make(AlwaysKind::HostApp, L'E', host + L" from " + exe, host + L" from " + exe, appKnown));
+    if (subPattern) second.push_back(make(AlwaysKind::SubdomainsApp, L'R', sub + L" from " + exe, sub + L" from " + exe, appKnown));
+    if (hostUsable) second.push_back(make(AlwaysKind::HostWindow, L'Q', host + L" in " + win12, host + L" in " + winFull, windowKnown));
+    if (subPattern) second.push_back(make(AlwaysKind::SubdomainsWindow, L'F', sub + L" in " + win12, sub + L" in " + winFull, windowKnown));
 
-    if (hasFirst) second.push_back(make(AlwaysKind::WindowFirst, L'T', L"Always for " + winFirst30, true));
+    if (hasFirst) second.push_back(make(AlwaysKind::WindowFirst, L'T', L"Always for " + winFirst30, L"Always for " + winFirstFull, true));
 
     std::vector<AlwaysOption> out = std::move(first);
     if (!out.empty() && !second.empty()) out.push_back(AlwaysOption{});

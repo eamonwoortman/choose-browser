@@ -13,6 +13,7 @@ struct AlwaysOption {
     AlwaysKind kind = AlwaysKind::Host;
     wchar_t letter = 0;  // L'D', L'S', L'A', L'W', L'E', L'R', L'Q', L'F', L'T'; 0 marks the separator
     std::wstring text;   // menu-ready ('&' escaped); empty for the separator
+    std::wstring fullText;  // menu-ready text with the untruncated title; empty when text already shows everything
     bool enabled = true;
     bool needsTitle = false;  // Window, HostWindow, SubdomainsWindow, WindowFirst
 
