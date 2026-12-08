@@ -7,21 +7,25 @@
 #include "rules.h"
 #include "url.h"
 
-enum class AlwaysKind { Host, Subdomains, App, Window, HostApp, SubdomainsApp, HostWindow, SubdomainsWindow };
+enum class AlwaysKind { Host, Subdomains, App, Window, HostApp, SubdomainsApp, HostWindow, SubdomainsWindow, WindowFirst };
 
 struct AlwaysOption {
     AlwaysKind kind = AlwaysKind::Host;
-    wchar_t letter = 0;  // L'D', L'S', L'A', L'W', L'E', L'R', L'Q', L'F'; 0 marks the separator
+    wchar_t letter = 0;  // L'D', L'S', L'A', L'W', L'E', L'R', L'Q', L'F', L'T'; 0 marks the separator
     std::wstring text;   // menu-ready ('&' escaped); empty for the separator
     bool enabled = true;
-    bool needsTitle = false;  // Window, HostWindow, SubdomainsWindow
+    bool needsTitle = false;  // Window, HostWindow, SubdomainsWindow, WindowFirst
 
     bool IsSeparator() const { return letter == 0; }
 };
 
-// Rows in display order D S A W | E R Q F. Unavailable host rows are omitted, rows lacking a known app or
+// Rows in display order D S A W | E R Q F T (T: the first title segment, only for titles with 3+ " - " segments). Unavailable host rows are omitted, rows lacking a known app or
 // window are disabled. The separator is kept only when rows remain on both sides.
 std::vector<AlwaysOption> BuildAlwaysOptions(const WebUrl& url, const SourceContext& source);
+
+// The title a window option works with: the second " - " segment when the title has 3+ segments, else the whole
+// trimmed title. WindowFirst uses the first segment. Empty when there is no title.
+std::wstring DefaultWindowTitle(AlwaysKind kind, const SourceContext& source);
 
 // Conditions for the option. A non-empty title overrides source.title and is trimmed. The target is left empty.
 Rule MakeAlwaysRule(AlwaysKind kind, const WebUrl& url, const SourceContext& source, std::wstring_view title);

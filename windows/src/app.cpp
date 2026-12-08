@@ -60,7 +60,7 @@ void SaveAlwaysRule(AlwaysKind kind, const WebUrl& url, const SourceContext& sou
     for (const AlwaysOption& o : BuildAlwaysOptions(url, source))
         if (o.kind == kind) needsTitle = o.needsTitle;
     if (needsTitle) {
-        auto prompted = PromptWindowTitle(g_hidden, source.title);
+        auto prompted = PromptWindowTitle(g_hidden, DefaultWindowTitle(kind, source));
         if (!prompted) return;
         title = *prompted;
     }

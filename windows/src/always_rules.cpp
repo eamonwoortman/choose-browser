@@ -87,9 +87,33 @@ bool UsesApp(AlwaysKind k)
 
 bool UsesTitle(AlwaysKind k)
 {
-    return k == AlwaysKind::Window || k == AlwaysKind::HostWindow || k == AlwaysKind::SubdomainsWindow;
+    return k == AlwaysKind::Window || k == AlwaysKind::WindowFirst || k == AlwaysKind::HostWindow || k == AlwaysKind::SubdomainsWindow;
 }
 
+std::vector<std::wstring> TitleSegments(const std::wstring& title)
+{
+    std::vector<std::wstring> out;
+    size_t start = 0;
+    while (true) {
+        size_t at = title.find(L" - ", start);
+        if (at == std::wstring::npos) {
+            out.push_back(Trim(title.substr(start)));
+            return out;
+        }
+        out.push_back(Trim(title.substr(start, at - start)));
+        start = at + 3;
+    }
+}
+
+}
+
+std::wstring DefaultWindowTitle(AlwaysKind kind, const SourceContext& source)
+{
+    const std::wstring title = Trim(source.title);
+    auto segments = TitleSegments(title);
+    if (segments.size() < 3) return title;
+    const std::wstring& pick = kind == AlwaysKind::WindowFirst ? segments[0] : segments[1];
+    return pick.empty() ? title : pick;
 }
 
 std::optional<std::wstring> SubdomainPattern(std::wstring_view host)
@@ -116,14 +140,18 @@ std::vector<AlwaysOption> BuildAlwaysOptions(const WebUrl& url, const SourceCont
     const bool hostUsable = !url.host.empty() && url.host.front() != L'[';
     const auto subPattern = hostUsable ? SubdomainPattern(url.host) : std::nullopt;
     const bool appKnown = AppKnown(source);
-    const std::wstring title = Trim(source.title);
+    const std::wstring title = DefaultWindowTitle(AlwaysKind::Window, source);
+    const std::wstring firstTitle = DefaultWindowTitle(AlwaysKind::WindowFirst, source);
     const bool windowKnown = appKnown && !title.empty();
+    const bool hasFirst = windowKnown && firstTitle != title;
 
     const std::wstring exe = appKnown ? EscapeAmp(Trim(source.exe)) : L"this app (unknown)";
     const std::wstring host = EscapeAmp(url.host);
     const std::wstring sub = subPattern ? EscapeAmp(*subPattern) : std::wstring();
     const std::wstring win30 =
         windowKnown ? L"window \"" + EscapeAmp(TitlePreview(title, 30)) + L"\"" : std::wstring(L"this window (unknown)");
+    const std::wstring winFirst30 =
+        hasFirst ? L"window \"" + EscapeAmp(TitlePreview(firstTitle, 30)) + L"\"" : std::wstring();
     const std::wstring win12 =
         windowKnown ? L"window \"" + EscapeAmp(TitlePreview(title, 12)) + L"\"" : std::wstring(L"this window (unknown)");
 
@@ -147,6 +175,8 @@ std::vector<AlwaysOption> BuildAlwaysOptions(const WebUrl& url, const SourceCont
     if (hostUsable) second.push_back(make(AlwaysKind::HostWindow, L'Q', host + L" in " + win12, windowKnown));
     if (subPattern) second.push_back(make(AlwaysKind::SubdomainsWindow, L'F', sub + L" in " + win12, windowKnown));
 
+    if (hasFirst) second.push_back(make(AlwaysKind::WindowFirst, L'T', L"Always for " + winFirst30, true));
+
     std::vector<AlwaysOption> out = std::move(first);
     if (!out.empty() && !second.empty()) out.push_back(AlwaysOption{});
     for (auto& o : second) out.push_back(std::move(o));
@@ -164,7 +194,7 @@ Rule MakeAlwaysRule(AlwaysKind kind, const WebUrl& url, const SourceContext& sou
     if (UsesApp(kind)) r.app = Trim(source.exe);
     if (UsesTitle(kind)) {
         std::wstring t = Trim(title);
-        if (t.empty()) t = Trim(source.title);
+        if (t.empty()) t = DefaultWindowTitle(kind, source);
         r.title = std::move(t);
     }
     return r;

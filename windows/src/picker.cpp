@@ -464,7 +464,7 @@ PickerResult ShowPicker(HWND owner, const std::vector<PickerRow>& model, const s
         result.outcome = PickerOutcome::Destination;
         result.destIndex = onceDest;
     } else if (cmd >= kAlwaysBase && (cmd - kAlwaysBase) / kAlwaysStride < destinations.size() &&
-               (cmd - kAlwaysBase) % kAlwaysStride <= static_cast<UINT>(AlwaysKind::SubdomainsWindow)) {
+               (cmd - kAlwaysBase) % kAlwaysStride <= static_cast<UINT>(AlwaysKind::WindowFirst)) {
         result.outcome = PickerOutcome::Destination;
         result.destIndex = static_cast<int>((cmd - kAlwaysBase) / kAlwaysStride);
         result.always = static_cast<AlwaysKind>((cmd - kAlwaysBase) % kAlwaysStride);
