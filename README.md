@@ -76,10 +76,10 @@ If you move the exe, start it once from the new location and it updates its regi
 ## Use
 
 - Click a link in any app. The picker opens at the cursor, with your profiles grouped by browser: Chrome, Edge and Firefox first, then the other installed browsers by name. Browsers without profile support appear as a single row. Click a profile or press **1**–**9**.
-- The last browser you chose is moved to the top with a checkmark and the **1** shortcut. Every link still prompts you.
+- The last browser you chose is moved to the top with a checkmark and the **1** shortcut. Every unmatched link still asks you, at the cursor or, for [automatic links](#automatic-links), in a popup.
 - **Discard** closes the picker without opening the link and becomes your remembered **1** choice. **Esc** or a click outside dismisses the picker and keeps your previous choice.
 - Press and release a digit (or click the row) to open the link once. **Hold** a digit for about 0.4 seconds to open that row's **Always** sub menu instead. Rows that have a sub menu show a ▸ arrow next to the digit; Discard has none. The numpad digits work too.
-- Hold **Shift** while clicking a link to skip redirect rules and always show the picker.
+- Hold **Shift** while clicking a link to skip redirect rules and always show the picker. Shift does not apply to automatic links.
 - Click the tray icon for **Settings**; right-click it for the shortcuts, **Choose Browser for Copied Link…** and **Quit**. The Profiles tab hides profiles from the picker.
 - Starting `ChooseBrowser.exe` again while it runs opens Settings in the running copy.
 
