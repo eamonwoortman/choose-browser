@@ -5,10 +5,14 @@ std::wstring DestinationDisplayText(const Destination& d)
     return d.hasProfile ? d.browserName + L" — " + d.label : d.browserName;
 }
 
-static bool UsableDestination(const PickerRow& row, const std::vector<Destination>& dests)
+namespace {
+
+bool UsableDestination(const PickerRow& row, const std::vector<Destination>& dests)
 {
     return row.destIndex >= 0 && static_cast<size_t>(row.destIndex) < dests.size();
 }
+
+}  // namespace
 
 PopupModel BuildPopupModel(const std::vector<PickerRow>& rows, const std::vector<Destination>& dests,
                            std::wstring_view sourceExe)

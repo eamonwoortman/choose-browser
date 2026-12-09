@@ -145,6 +145,21 @@ void PopupFailed(ActiveLink& link)
     PostMessageW(g_hidden, WM_APP_DRAIN, 0, 0);
 }
 
+// A queued popup is shown later than its link arrived, so what it offers is rebuilt from the current settings.
+PopupShowResult ShowQueuedPopup(ActiveLink& link)
+{
+    if (!link.noBrowser) {
+        const auto url = ParseWebUrl(link.message.url);
+        const std::vector<Destination> dests = DiscoverDestinations();
+        if (dests.empty()) link.noBrowser = true;
+        else
+            link.model = BuildPopupModel(
+                BuildPickerModel(url->host, dests, g_settings.hiddenProfiles, g_settings.lastChoice), dests,
+                link.message.sourceExe);
+    }
+    return ShowPopupFor(link);
+}
+
 // Closes the link's popup, if any, and fills the freed slots from the popup queue.
 void ClosePopup(uint64_t id)
 {
@@ -155,7 +170,7 @@ void ClosePopup(uint64_t id)
             g_popupQueue.pop_front();
             continue;
         }
-        const PopupShowResult shown = ShowPopupFor(it->second);
+        const PopupShowResult shown = ShowQueuedPopup(it->second);
         if (shown == PopupShowResult::Full) break;
         g_popupQueue.pop_front();
         if (shown == PopupShowResult::Failed) PopupFailed(it->second);
@@ -573,9 +588,9 @@ bool AppSetCtrlClick(bool enabled, bool report)
     if (enabled) {
         DWORD error = 0;
         if (!CtrlClickEnable(&error)) {
+            if (!report) return false;
             g_settings.ctrlClick = false;
             AppSaveSettings();
-            if (!report) return false;
             wchar_t* system = nullptr;
             FormatMessageW(FORMAT_MESSAGE_ALLOCATE_BUFFER | FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS,
                            nullptr, error, 0, reinterpret_cast<wchar_t*>(&system), 0, nullptr);

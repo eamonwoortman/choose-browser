@@ -484,7 +484,6 @@ void PopupClose(uint64_t linkId)
     if (g_popups.empty()) ReleaseFonts();
 }
 
-size_t PopupCount() { return g_popups.size(); }
 
 std::optional<POINT> PopupAnchor(uint64_t linkId)
 {

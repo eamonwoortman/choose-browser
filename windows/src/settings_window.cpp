@@ -154,22 +154,22 @@ std::vector<std::wstring> SplitPickerApps(const std::wstring& text)
     return out;
 }
 
-void SavePickerApps()
+void SavePickerApps(HWND page)
 {
-    std::vector<std::wstring> apps = SplitPickerApps(ControlText(g_general, IDC_PICKER_APPS));
-    SetDlgItemTextW(g_general, IDC_PICKER_APPS, JoinPickerApps(apps).c_str());
+    std::vector<std::wstring> apps = SplitPickerApps(ControlText(page, IDC_PICKER_APPS));
+    SetDlgItemTextW(page, IDC_PICKER_APPS, JoinPickerApps(apps).c_str());
     if (apps == AppSettings().pickerApps) return;
     AppSettings().pickerApps = std::move(apps);
     AppSaveSettings();
 }
 
-void PickPickerApp()
+void PickPickerApp(HWND page)
 {
-    const std::wstring name = ChooseRunningApp(g_general, GetDlgItem(g_general, IDC_PICKER_APPS_PICK));
+    const std::wstring name = ChooseRunningApp(page, GetDlgItem(page, IDC_PICKER_APPS_PICK));
     if (name.empty()) return;
-    const std::wstring current = Trim(ControlText(g_general, IDC_PICKER_APPS));
-    SetDlgItemTextW(g_general, IDC_PICKER_APPS, (current.empty() ? name : current + L", " + name).c_str());
-    SavePickerApps();
+    const std::wstring current = Trim(ControlText(page, IDC_PICKER_APPS));
+    SetDlgItemTextW(page, IDC_PICKER_APPS, (current.empty() ? name : current + L", " + name).c_str());
+    SavePickerApps(page);
 }
 
 void ToggleCtrlClick()
@@ -195,12 +195,12 @@ INT_PTR CALLBACK GeneralProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM)
             return TRUE;
         }
         if (LOWORD(wParam) == IDC_PICKER_APPS && HIWORD(wParam) == EN_KILLFOCUS) {
-            SavePickerApps();
+            SavePickerApps(hwnd);
             return TRUE;
         }
         if (HIWORD(wParam) != BN_CLICKED) break;
         switch (LOWORD(wParam)) {
-        case IDC_PICKER_APPS_PICK: PickPickerApp(); break;
+        case IDC_PICKER_APPS_PICK: PickPickerApp(hwnd); break;
         case IDC_MAKE_DEFAULT: OpenDefaultAppsSettings(); break;
         case IDC_REGISTER: ToggleRegistration(); break;
         case IDC_START_SIGNIN: ToggleStartAtSignIn(); break;

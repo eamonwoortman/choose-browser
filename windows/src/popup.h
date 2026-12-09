@@ -24,5 +24,4 @@ PopupShowResult PopupShow(uint64_t linkId, const PopupModel& model, const std::w
 PopupShowResult PopupShowMessage(uint64_t linkId, const std::wstring& text);  // text and ✕ only; same capacity rule
 void PopupSetBusy(uint64_t linkId, bool busy);  // while busy, clicks on the popup are ignored (Other… pending)
 void PopupClose(uint64_t linkId);               // destroys it and restacks the rest
-size_t PopupCount();
 std::optional<POINT> PopupAnchor(uint64_t linkId);  // top-left corner, screen coordinates
