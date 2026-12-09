@@ -499,14 +499,11 @@ bool AppInit(HINSTANCE instance, const AppOptions& options)
 
         TrayAdd(g_hidden);
         g_firstRun = !g_load.corrupt && !g_settings.didShowSetup;
+        // An automatic link must not lose focus to Settings; didShowSetup stays false so the next start shows it.
+        if (g_firstRun) g_settings.didShowSetup = !options.automaticLink;
         ApplyRegistration();
         if (g_settings.ctrlClick) AppSetCtrlClick(true, !options.automaticLink);
-        // An automatic link must not lose focus to Settings; didShowSetup stays false so the next start shows it.
-        if (g_firstRun && !options.background && !options.automaticLink) {
-            g_settings.didShowSetup = true;
-            AppSaveSettings();
-            OpenSettings();
-        }
+        if (g_firstRun && !options.background && !options.automaticLink) OpenSettings();
     }
     return true;
 }

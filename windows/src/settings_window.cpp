@@ -637,6 +637,10 @@ void EnsureCommonControls()
 
 void OpenSettings()
 {
+    if (!AppSettings().didShowSetup) {
+        AppSettings().didShowSetup = true;
+        AppSaveSettings();
+    }
     if (g_main) {
         if (IsIconic(g_main)) ShowWindow(g_main, SW_RESTORE);
         SetForegroundWindow(g_main);
