@@ -74,24 +74,11 @@ struct RowItem {
     bool isSubRow = false;
 };
 
-struct Palette {
-    COLORREF back, hover, text, dim, separator;
-};
-
 std::vector<std::unique_ptr<RowItem>> g_rows;  // owner-draw item data, alive while the menu runs
 HFONT g_font = nullptr;
 HFONT g_glyphFont = nullptr;
 HWND g_tip = nullptr;  // tooltip with the full text of a truncated sub menu item, alive while the menu runs
 Palette g_palette{};
-
-Palette PaletteFor(bool dark)
-{
-    if (dark) return {RGB(43, 43, 43), RGB(65, 65, 65), RGB(255, 255, 255), RGB(150, 150, 150), RGB(80, 80, 80)};
-    return {GetSysColor(COLOR_MENU), RGB(218, 218, 218), GetSysColor(COLOR_MENUTEXT), GetSysColor(COLOR_GRAYTEXT),
-            RGB(200, 200, 200)};
-}
-
-int Scaled(int px) { return MulDiv(px, GetSystemMetrics(SM_CXSMICON), 16); }
 
 void PaintMenuFrame(HWND hwnd, HDC dc)
 {

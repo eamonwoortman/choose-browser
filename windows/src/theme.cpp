@@ -54,3 +54,12 @@ void ApplyDarkTitleBar(HWND hwnd)
     BOOL dark = IsAppDarkMode() ? TRUE : FALSE;
     DwmSetWindowAttribute(hwnd, kDwmUseImmersiveDarkMode, &dark, sizeof(dark));
 }
+
+Palette PaletteFor(bool dark)
+{
+    if (dark) return {RGB(43, 43, 43), RGB(65, 65, 65), RGB(255, 255, 255), RGB(150, 150, 150), RGB(80, 80, 80)};
+    return {GetSysColor(COLOR_MENU), RGB(218, 218, 218), GetSysColor(COLOR_MENUTEXT), GetSysColor(COLOR_GRAYTEXT),
+            RGB(200, 200, 200)};
+}
+
+int Scaled(int px) { return MulDiv(px, GetSystemMetrics(SM_CXSMICON), 16); }
