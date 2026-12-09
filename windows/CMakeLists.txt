@@ -19,6 +19,7 @@ add_library(ChooseBrowserCore STATIC
     src/firefox_profiles.cpp
     src/browsers.cpp
     src/picker_model.cpp
+    src/popup_model.cpp
     src/rules.cpp
     src/always_rules.cpp
     src/ipc.cpp

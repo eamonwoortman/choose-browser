@@ -10,6 +10,7 @@
 #include "app.h"
 #include "browsers.h"
 #include "picker_model.h"
+#include "popup_model.h"
 #include "registration.h"
 #include "resource.h"
 #include "source_app.h"
@@ -210,11 +211,6 @@ struct TargetChoice {
 std::vector<Destination> g_dests;
 HWND g_rules = nullptr;
 
-std::wstring DestinationText(const Destination& d)
-{
-    return d.hasProfile ? d.browserName + L" — " + d.label : d.browserName;
-}
-
 bool IsUnavailable(const std::wstring& target)
 {
     if (target == kDiscardId) return false;
@@ -225,7 +221,7 @@ std::wstring TargetText(const std::wstring& target)
 {
     if (target == kDiscardId) return L"Discard";
     const Destination* d = FindDestination(g_dests, target);
-    std::wstring text = d ? DestinationText(*d) : target;
+    std::wstring text = d ? DestinationDisplayText(*d) : target;
     if (IsUnavailable(target)) text += L" ⚠ (unavailable)";
     return text;
 }
@@ -234,7 +230,7 @@ std::vector<TargetChoice> BuildTargetChoices(const std::wstring& current)
 {
     std::vector<TargetChoice> out;
     for (const Destination& d : g_dests) {
-        std::wstring text = DestinationText(d);
+        std::wstring text = DestinationDisplayText(d);
         if (IsHidden(d.id)) text += L" (hidden)";
         out.push_back({d.id, text});
     }
