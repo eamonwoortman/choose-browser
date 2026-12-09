@@ -4,9 +4,12 @@
 #include <uxtheme.h>
 
 #include <algorithm>
+#include <cwchar>
+#include <optional>
 #include <string>
 #include <vector>
 
+#include "always_rules.h"
 #include "app.h"
 #include "browsers.h"
 #include "picker_model.h"
@@ -17,12 +20,15 @@
 #include "text.h"
 #include "theme.h"
 #include "tray.h"
+#include "url.h"
 
 namespace {
 
 HWND g_main = nullptr;
 HWND g_general = nullptr;
 HWND g_profiles = nullptr;
+HWND g_history = nullptr;
+bool g_historyPopulating = false;
 std::vector<std::wstring> g_profileIds;  // selection ID per list item (item lParam is the index)
 bool g_populating = false;
 
@@ -40,6 +46,37 @@ void SetHidden(const std::wstring& id, bool hide)
     else if (!hide && it != hidden.end()) hidden.erase(it);
     else return;
     AppSaveSettings();
+}
+
+std::wstring ControlText(HWND hwnd, int id)
+{
+    const int len = GetWindowTextLengthW(GetDlgItem(hwnd, id));
+    std::wstring text(static_cast<size_t>(len) + 1, L'\0');
+    GetDlgItemTextW(hwnd, id, text.data(), len + 1);
+    text.resize(static_cast<size_t>(len));
+    return text;
+}
+
+std::wstring ChooseRunningApp(HWND owner, HWND anchor)
+{
+    const std::vector<std::wstring> names = RunningAppExeNames();
+    if (names.empty() || !AppBeginMenu()) return {};
+    HMENU menu = CreatePopupMenu();
+    for (size_t i = 0; i < names.size() && i < 200; ++i) {
+        std::wstring text;
+        for (wchar_t c : names[i]) {
+            if (c == L'&') text += L'&';
+            text += c;
+        }
+        AppendMenuW(menu, MF_STRING, static_cast<UINT_PTR>(i + 1), text.c_str());
+    }
+    RECT rc;
+    GetWindowRect(anchor, &rc);
+    const int cmd = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_LEFTALIGN | TPM_TOPALIGN, rc.left, rc.bottom, 0, owner, nullptr);
+    DestroyMenu(menu);
+    AppEndMenu();
+    if (cmd > 0 && static_cast<size_t>(cmd) <= names.size()) return names[static_cast<size_t>(cmd) - 1];
+    return {};
 }
 
 // ---- General tab ----
@@ -93,6 +130,48 @@ void ToggleStartAtSignIn()
     AppSaveSettings();
 }
 
+std::wstring JoinPickerApps(const std::vector<std::wstring>& apps)
+{
+    std::wstring out;
+    for (const std::wstring& app : apps) {
+        if (!out.empty()) out += L", ";
+        out += app;
+    }
+    return out;
+}
+
+std::vector<std::wstring> SplitPickerApps(const std::wstring& text)
+{
+    std::vector<std::wstring> out;
+    size_t start = 0;
+    while (start <= text.size()) {
+        size_t end = text.find(L',', start);
+        if (end == std::wstring::npos) end = text.size();
+        std::wstring item = Trim(std::wstring_view(text).substr(start, end - start));
+        if (!item.empty()) out.push_back(std::move(item));
+        start = end + 1;
+    }
+    return out;
+}
+
+void SavePickerApps()
+{
+    std::vector<std::wstring> apps = SplitPickerApps(ControlText(g_general, IDC_PICKER_APPS));
+    SetDlgItemTextW(g_general, IDC_PICKER_APPS, JoinPickerApps(apps).c_str());
+    if (apps == AppSettings().pickerApps) return;
+    AppSettings().pickerApps = std::move(apps);
+    AppSaveSettings();
+}
+
+void PickPickerApp()
+{
+    const std::wstring name = ChooseRunningApp(g_general, GetDlgItem(g_general, IDC_PICKER_APPS_PICK));
+    if (name.empty()) return;
+    const std::wstring current = Trim(ControlText(g_general, IDC_PICKER_APPS));
+    SetDlgItemTextW(g_general, IDC_PICKER_APPS, (current.empty() ? name : current + L", " + name).c_str());
+    SavePickerApps();
+}
+
 void ToggleCtrlClick()
 {
     const bool on = IsDlgButtonChecked(g_general, IDC_CTRL_CLICK) == BST_CHECKED;
@@ -107,14 +186,21 @@ INT_PTR CALLBACK GeneralProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM)
         EnableThemeDialogTexture(hwnd, ETDT_ENABLETAB);
         SetDlgItemTextW(hwnd, IDC_MAKE_DEFAULT, L"Make Default Browser…");
         SetDlgItemTextW(hwnd, IDC_COPIED_LINK, L"Choose Browser for Copied Link…");
+        SetDlgItemTextW(hwnd, IDC_PICKER_APPS_PICK, L"Pick…");
+        SetDlgItemTextW(hwnd, IDC_PICKER_APPS, JoinPickerApps(AppSettings().pickerApps).c_str());
         return TRUE;
     case WM_COMMAND:
         if (LOWORD(wParam) == IDCANCEL) {
             SendMessageW(g_main, WM_COMMAND, IDC_CLOSE, 0);
             return TRUE;
         }
+        if (LOWORD(wParam) == IDC_PICKER_APPS && HIWORD(wParam) == EN_KILLFOCUS) {
+            SavePickerApps();
+            return TRUE;
+        }
         if (HIWORD(wParam) != BN_CLICKED) break;
         switch (LOWORD(wParam)) {
+        case IDC_PICKER_APPS_PICK: PickPickerApp(); break;
         case IDC_MAKE_DEFAULT: OpenDefaultAppsSettings(); break;
         case IDC_REGISTER: ToggleRegistration(); break;
         case IDC_START_SIGNIN: ToggleStartAtSignIn(); break;
@@ -323,15 +409,6 @@ void SetEditorEnabled(HWND hwnd)
     EnableWindow(GetDlgItem(hwnd, IDC_RE_TITLE), checked(IDC_RE_TITLE_CHECK));
 }
 
-std::wstring ControlText(HWND hwnd, int id)
-{
-    const int len = GetWindowTextLengthW(GetDlgItem(hwnd, id));
-    std::wstring text(static_cast<size_t>(len) + 1, L'\0');
-    GetDlgItemTextW(hwnd, id, text.data(), len + 1);
-    text.resize(static_cast<size_t>(len));
-    return text;
-}
-
 Rule ReadEditorRule(HWND hwnd, const EditorState& state)
 {
     Rule rule;
@@ -356,28 +433,6 @@ void Revalidate(HWND hwnd, const EditorState& state)
     const std::wstring error = ValidateRule(ReadEditorRule(hwnd, state));
     SetDlgItemTextW(hwnd, IDC_RE_ERROR, error.c_str());
     EnableWindow(GetDlgItem(hwnd, IDOK), error.empty());
-}
-
-void PickRunningApp(HWND hwnd)
-{
-    const std::vector<std::wstring> names = RunningAppExeNames();
-    if (names.empty() || !AppBeginMenu()) return;
-    HMENU menu = CreatePopupMenu();
-    for (size_t i = 0; i < names.size() && i < 200; ++i) {
-        std::wstring text;
-        for (wchar_t c : names[i]) {
-            if (c == L'&') text += L'&';
-            text += c;
-        }
-        AppendMenuW(menu, MF_STRING, static_cast<UINT_PTR>(i + 1), text.c_str());
-    }
-    RECT rc;
-    GetWindowRect(GetDlgItem(hwnd, IDC_RE_PICK), &rc);
-    const int cmd = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_LEFTALIGN | TPM_TOPALIGN, rc.left, rc.bottom, 0, hwnd, nullptr);
-    DestroyMenu(menu);
-    AppEndMenu();
-    if (cmd > 0 && static_cast<size_t>(cmd) <= names.size())
-        SetDlgItemTextW(hwnd, IDC_RE_APP, names[static_cast<size_t>(cmd) - 1].c_str());
 }
 
 INT_PTR CALLBACK EditorProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
@@ -435,7 +490,8 @@ INT_PTR CALLBACK EditorProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
             state->rule = ReadEditorRule(hwnd, *state);
             EndDialog(hwnd, IDOK);
         } else if (id == IDC_RE_PICK && code == BN_CLICKED) {
-            PickRunningApp(hwnd);
+            const std::wstring name = ChooseRunningApp(hwnd, GetDlgItem(hwnd, IDC_RE_PICK));
+            if (!name.empty()) SetDlgItemTextW(hwnd, IDC_RE_APP, name.c_str());
         } else if ((id == IDC_RE_URL_CHECK || id == IDC_RE_APP_CHECK || id == IDC_RE_TITLE_CHECK) && code == BN_CLICKED) {
             SetEditorEnabled(hwnd);
             Revalidate(hwnd, *state);
@@ -541,6 +597,170 @@ INT_PTR CALLBACK RulesProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
     return FALSE;
 }
 
+// ---- History tab ----
+
+constexpr const wchar_t* kUnknownText = L"—";
+
+std::wstring OrUnknown(const std::wstring& text)
+{
+    return text.empty() ? std::wstring(kUnknownText) : text;
+}
+
+std::vector<AlwaysOption> AlwaysOptionsFor(const HistoryEntry& entry, std::optional<WebUrl>& url)
+{
+    url = ParseWebUrl(entry.url);
+    if (!url) return {};
+    return BuildAlwaysOptions(*url, SourceContext{entry.exe, entry.title});
+}
+
+uint64_t SelectedHistoryId()
+{
+    HWND list = GetDlgItem(g_history, IDC_HISTORY);
+    const int sel = ListView_GetNextItem(list, -1, LVNI_SELECTED);
+    if (sel < 0) return 0;
+    LVITEMW item{};
+    item.mask = LVIF_PARAM;
+    item.iItem = sel;
+    ListView_GetItem(list, &item);
+    return static_cast<uint64_t>(item.lParam);
+}
+
+void UpdateHistoryButtons()
+{
+    bool canAdd = false;
+    if (const HistoryEntry* entry = AppHistory().Find(SelectedHistoryId())) {
+        std::optional<WebUrl> url;
+        const auto options = AlwaysOptionsFor(*entry, url);
+        canAdd = std::any_of(options.begin(), options.end(), [](const AlwaysOption& o) { return !o.IsSeparator() && o.enabled; });
+    }
+    EnableWindow(GetDlgItem(g_history, IDC_HISTORY_ADDRULE), canAdd);
+}
+
+void PopulateHistory()
+{
+    HWND list = GetDlgItem(g_history, IDC_HISTORY);
+    const uint64_t selectedId = SelectedHistoryId();
+    g_historyPopulating = true;
+    SendMessageW(list, WM_SETREDRAW, FALSE, 0);
+    ListView_DeleteAllItems(list);
+    for (const HistoryEntry& entry : AppHistory().Entries()) {
+        wchar_t time[8];
+        swprintf_s(time, L"%02d:%02d", entry.time.wHour, entry.time.wMinute);
+        const std::wstring cells[6] = {time, OrUnknown(entry.exe), OrUnknown(entry.title), OrUnknown(entry.host),
+                                       entry.automatic ? L"Automatic" : L"Clicked", OrUnknown(entry.result)};
+        LVITEMW item{};
+        item.mask = LVIF_TEXT | LVIF_PARAM;
+        item.iItem = ListView_GetItemCount(list);
+        item.pszText = const_cast<wchar_t*>(cells[0].c_str());
+        item.lParam = static_cast<LPARAM>(entry.id);
+        const int index = ListView_InsertItem(list, &item);
+        for (int col = 1; col < 6; ++col) ListView_SetItemText(list, index, col, const_cast<wchar_t*>(cells[col].c_str()));
+        if (entry.id == selectedId) {
+            ListView_SetItemState(list, index, LVIS_SELECTED | LVIS_FOCUSED, LVIS_SELECTED | LVIS_FOCUSED);
+            ListView_EnsureVisible(list, index, FALSE);
+        }
+    }
+    SendMessageW(list, WM_SETREDRAW, TRUE, 0);
+    g_historyPopulating = false;
+    UpdateHistoryButtons();
+}
+
+void InitHistory(HWND hwnd)
+{
+    HWND list = GetDlgItem(hwnd, IDC_HISTORY);
+    ListView_SetExtendedListViewStyle(list, LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER | LVS_EX_INFOTIP);
+    RECT rc;
+    GetClientRect(list, &rc);
+    const int width = rc.right - GetSystemMetrics(SM_CXVSCROLL);
+    const wchar_t* titles[6] = {L"Time", L"App", L"Window title", L"Host", L"How", L"Result"};
+    const int percents[5] = {9, 16, 24, 20, 12};
+    int used = 0;
+    for (int i = 0; i < 6; ++i) {
+        LVCOLUMNW col{};
+        col.mask = LVCF_TEXT | LVCF_WIDTH;
+        col.pszText = const_cast<wchar_t*>(titles[i]);
+        col.cx = i < 5 ? width * percents[i] / 100 : width - used;
+        if (i < 5) used += col.cx;
+        ListView_InsertColumn(list, i, &col);
+    }
+    SetDlgItemTextW(hwnd, IDC_HISTORY_ADDRULE, L"Add rule…");
+    UpdateHistoryButtons();
+}
+
+void AddRuleFromHistory()
+{
+    const HistoryEntry* found = AppHistory().Find(SelectedHistoryId());
+    if (!found) return;
+    const HistoryEntry entry = *found;
+    std::optional<WebUrl> url;
+    const std::vector<AlwaysOption> options = AlwaysOptionsFor(entry, url);
+    const bool anyEnabled = std::any_of(options.begin(), options.end(), [](const AlwaysOption& o) { return !o.IsSeparator() && o.enabled; });
+    if (!anyEnabled || !AppBeginMenu()) return;
+
+    HMENU menu = CreatePopupMenu();
+    for (size_t i = 0; i < options.size(); ++i) {
+        const AlwaysOption& option = options[i];
+        if (option.IsSeparator()) {
+            AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+            continue;
+        }
+        const std::wstring text = L"&" + std::wstring(1, option.letter) + L"  " + option.text;
+        AppendMenuW(menu, MF_STRING | (option.enabled ? MF_ENABLED : MF_GRAYED), static_cast<UINT_PTR>(i + 1), text.c_str());
+    }
+    RECT rc;
+    GetWindowRect(GetDlgItem(g_history, IDC_HISTORY_ADDRULE), &rc);
+    const int cmd = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_LEFTALIGN | TPM_TOPALIGN, rc.left, rc.bottom, 0, g_history, nullptr);
+    DestroyMenu(menu);
+    AppEndMenu();
+    if (cmd <= 0 || static_cast<size_t>(cmd) > options.size() || !g_main) return;
+
+    const SourceContext source{entry.exe, entry.title};
+    const AlwaysKind kind = options[static_cast<size_t>(cmd) - 1].kind;
+    Rule rule = MakeAlwaysRule(kind, *url, source, DefaultWindowTitle(kind, source));
+    g_dests = DiscoverDestinations();
+    if (!EditRule(rule)) return;
+    UpsertRule(AppSettings().rules, rule);
+    if (!AppSaveSettings()) AppShowMessage(L"Couldn't save settings", L"The rules were changed for this session only.");
+    SettingsWindowRulesChanged();
+}
+
+INT_PTR CALLBACK HistoryProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
+{
+    switch (msg) {
+    case WM_INITDIALOG:
+        EnableThemeDialogTexture(hwnd, ETDT_ENABLETAB);
+        g_history = hwnd;
+        InitHistory(hwnd);
+        return TRUE;
+    case WM_COMMAND:
+        if (LOWORD(wParam) == IDCANCEL) {
+            SendMessageW(g_main, WM_COMMAND, IDC_CLOSE, 0);
+        } else if (LOWORD(wParam) == IDC_HISTORY_ADDRULE && HIWORD(wParam) == BN_CLICKED) {
+            AddRuleFromHistory();
+        }
+        return TRUE;
+    case WM_NOTIFY: {
+        const auto* nm = reinterpret_cast<const NMHDR*>(lParam);
+        if (nm->idFrom != IDC_HISTORY) break;
+        if (nm->code == LVN_ITEMCHANGED) {
+            if (!g_historyPopulating) UpdateHistoryButtons();
+        } else if (nm->code == NM_DBLCLK) {
+            if (IsWindowEnabled(GetDlgItem(hwnd, IDC_HISTORY_ADDRULE))) AddRuleFromHistory();
+        } else if (nm->code == LVN_GETINFOTIP) {
+            auto* tip = reinterpret_cast<NMLVGETINFOTIPW*>(lParam);
+            LVITEMW item{};
+            item.mask = LVIF_PARAM;
+            item.iItem = tip->iItem;
+            if (ListView_GetItem(nm->hwndFrom, &item))
+                if (const HistoryEntry* entry = AppHistory().Find(static_cast<uint64_t>(item.lParam)))
+                    lstrcpynW(tip->pszText, entry->url.c_str(), tip->cchTextMax);
+        }
+        return TRUE;
+    }
+    }
+    return FALSE;
+}
+
 // ---- Window ----
 
 void ShowPage(int index)
@@ -548,9 +768,11 @@ void ShowPage(int index)
     ShowWindow(g_general, index == 0 ? SW_SHOW : SW_HIDE);
     ShowWindow(g_profiles, index == 1 ? SW_SHOW : SW_HIDE);
     ShowWindow(g_rules, index == 2 ? SW_SHOW : SW_HIDE);
+    ShowWindow(g_history, index == 3 ? SW_SHOW : SW_HIDE);
     if (index == 0) RefreshGeneral();
     else if (index == 1) PopulateProfiles();
-    else PopulateRules(SelectedRule());
+    else if (index == 2) PopulateRules(SelectedRule());
+    else PopulateHistory();
 }
 
 void InitWindow(HWND hwnd)
@@ -574,6 +796,8 @@ void InitWindow(HWND hwnd)
     TabCtrl_InsertItem(tabs, 1, &tab);
     tab.pszText = const_cast<wchar_t*>(L"Rules");
     TabCtrl_InsertItem(tabs, 2, &tab);
+    tab.pszText = const_cast<wchar_t*>(L"History");
+    TabCtrl_InsertItem(tabs, 3, &tab);
 
     RECT rc;
     GetWindowRect(tabs, &rc);
@@ -583,7 +807,8 @@ void InitWindow(HWND hwnd)
     g_general = CreateDialogParamW(inst, MAKEINTRESOURCEW(IDD_PAGE_GENERAL), hwnd, GeneralProc, 0);
     g_profiles = CreateDialogParamW(inst, MAKEINTRESOURCEW(IDD_PAGE_PROFILES), hwnd, ProfilesProc, 0);
     g_rules = CreateDialogParamW(inst, MAKEINTRESOURCEW(IDD_PAGE_RULES), hwnd, RulesProc, 0);
-    for (HWND page : {g_general, g_profiles, g_rules})
+    g_history = CreateDialogParamW(inst, MAKEINTRESOURCEW(IDD_PAGE_HISTORY), hwnd, HistoryProc, 0);
+    for (HWND page : {g_general, g_profiles, g_rules, g_history})
         SetWindowPos(page, HWND_TOP, rc.left, rc.top, rc.right - rc.left, rc.bottom - rc.top, SWP_NOACTIVATE);
     ShowPage(0);
 }
@@ -613,7 +838,7 @@ INT_PTR CALLBACK MainProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
         DestroyWindow(hwnd);
         return TRUE;
     case WM_DESTROY:
-        g_main = g_general = g_profiles = g_rules = nullptr;
+        g_main = g_general = g_profiles = g_rules = g_history = nullptr;
         g_dests.clear();
         g_dests.shrink_to_fit();
         g_profileIds.clear();
@@ -658,7 +883,10 @@ void SettingsWindowRulesChanged()
     if (g_main && g_rules) PopulateRules(-1);
 }
 
-void HistoryChanged() {}
+void HistoryChanged()
+{
+    if (g_main && g_history) PopulateHistory();
+}
 
 void CloseSettingsWindow()
 {
