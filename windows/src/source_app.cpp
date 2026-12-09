@@ -1,10 +1,9 @@
 #include "source_app.h"
 
-#include <tlhelp32.h>
-
 #include <algorithm>
 #include <memory>
 
+#include "launch_kind.h"
 #include "text.h"
 
 namespace {
@@ -25,58 +24,29 @@ std::wstring WindowTitle(HWND hwnd) {
     return Trim(buf);
 }
 
-std::wstring ExeNameOfProcess(DWORD pid) {
-    UniqueHandle process(OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid));
-    if (!process) return {};
+std::wstring ImagePathOfProcess(HANDLE process) {
     std::wstring path(MAX_PATH, L'\0');
     for (;;) {
         DWORD size = static_cast<DWORD>(path.size());
-        if (QueryFullProcessImageNameW(process.get(), 0, path.data(), &size)) {
+        if (QueryFullProcessImageNameW(process, 0, path.data(), &size)) {
             path.resize(size);
-            break;
+            return path;
         }
         if (GetLastError() != ERROR_INSUFFICIENT_BUFFER || path.size() >= 32768) return {};
         path.resize(path.size() * 2);
     }
+}
+
+std::wstring FileNameOf(const std::wstring& path) {
     size_t slash = path.find_last_of(L"\\/");
     return slash == std::wstring::npos ? path : path.substr(slash + 1);
 }
 
-bool CreationTime(HANDLE process, FILETIME& out) {
-    FILETIME exitTime{}, kernel{}, user{};
-    return GetProcessTimes(process, &out, &exitTime, &kernel, &user) != 0;
-}
-
-bool EarlierOrEqual(const FILETIME& a, const FILETIME& b) {
-    ULARGE_INTEGER x{}, y{};
-    x.LowPart = a.dwLowDateTime;
-    x.HighPart = a.dwHighDateTime;
-    y.LowPart = b.dwLowDateTime;
-    y.HighPart = b.dwHighDateTime;
-    return x.QuadPart <= y.QuadPart;
-}
-
-// Parent PID via toolhelp, or 0 when unknown or when the PID looks reused (parent created after us).
-DWORD ParentPid() {
-    DWORD self = GetCurrentProcessId();
-    UniqueHandle snap(CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0));
-    if (snap.get() == INVALID_HANDLE_VALUE) return 0;
-    PROCESSENTRY32W entry{};
-    entry.dwSize = sizeof(entry);
-    DWORD parent = 0;
-    for (BOOL ok = Process32FirstW(snap.get(), &entry); ok; ok = Process32NextW(snap.get(), &entry)) {
-        if (entry.th32ProcessID == self) {
-            parent = entry.th32ParentProcessID;
-            break;
-        }
-    }
-    if (parent == 0) return 0;
-
-    UniqueHandle parentProcess(OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, parent));
-    if (!parentProcess) return 0;
-    FILETIME parentCreated{}, ownCreated{};
-    if (!CreationTime(parentProcess.get(), parentCreated) || !CreationTime(GetCurrentProcess(), ownCreated)) return 0;
-    return EarlierOrEqual(parentCreated, ownCreated) ? parent : 0;
+std::wstring ExeNameOfProcess(DWORD pid) {
+    UniqueHandle process(OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid));
+    if (!process) return {};
+    std::wstring path = ImagePathOfProcess(process.get());
+    return FileNameOf(path);
 }
 
 bool IsTitledTopLevel(HWND hwnd) {
@@ -116,26 +86,58 @@ BOOL CALLBACK CollectExeNames(HWND hwnd, LPARAM lp) {
     return TRUE;
 }
 
+// Title of the terminal hosting the process's console, or empty. Only for the launcher, which has no console of
+// its own; AttachConsole fails (and we skip) if it somehow does.
+std::wstring ConsoleHostTitle(DWORD pid) {
+    if (!AttachConsole(pid)) return {};
+    std::wstring title;
+    HWND console = GetConsoleWindow();
+    if (console) {
+        HWND owner = GetAncestor(console, GA_ROOTOWNER);
+        title = WindowTitle(owner ? owner : console);
+    }
+    FreeConsole();
+    return title;
+}
+
+SourceContext ClaudeFallbackSource() {
+    SourceContext source;
+    wchar_t buf[32]{};
+    DWORD n = GetEnvironmentVariableW(L"CLAUDE_PID", buf, static_cast<DWORD>(std::size(buf)));
+    if (n == 0 || n >= std::size(buf)) return source;
+    wchar_t* end = nullptr;
+    unsigned long pid = wcstoul(buf, &end, 10);
+    if (pid == 0 || *end != L'\0') return source;
+    UniqueHandle process(OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, static_cast<DWORD>(pid)));
+    if (!process) return source;
+    if (!ClaudeFallbackOk(WaitForSingleObject(process.get(), 0), ImagePathOfProcess(process.get()),
+                          CreatedNoLaterThanSelf(process.get())))
+        return source;
+    source.exe = L"claude.exe";
+    source.title = ConsoleHostTitle(static_cast<DWORD>(pid));
+    return source;
+}
+
 }  // namespace
 
-SourceContext SourceFromParentProcess() {
+SourceContext SourceFromLaunch(const LaunchSignals& s) {
     SourceContext source;
-    DWORD parent = ParentPid();
-    if (parent == 0) return source;
-    source.exe = ExeNameOfProcess(parent);
-
-    HWND fg = GetForegroundWindow();
-    if (fg) {
-        DWORD pid = 0;
-        GetWindowThreadProcessId(fg, &pid);
-        if (pid == parent) source.title = WindowTitle(fg);
+    if (s.parentAlive && s.parent) {
+        source.exe = FileNameOf(ImagePathOfProcess(s.parent));
+        HWND fg = GetForegroundWindow();
+        if (fg) {
+            DWORD pid = 0;
+            GetWindowThreadProcessId(fg, &pid);
+            if (pid == s.parentPid) source.title = WindowTitle(fg);
+        }
+        if (source.title.empty()) {
+            FindFirstData data{s.parentPid, {}};
+            EnumWindows(FindFirstTitled, reinterpret_cast<LPARAM>(&data));
+            source.title = std::move(data.title);
+        }
+        return source;
     }
-    if (source.title.empty()) {
-        FindFirstData data{parent, {}};
-        EnumWindows(FindFirstTitled, reinterpret_cast<LPARAM>(&data));
-        source.title = std::move(data.title);
-    }
-    return source;
+    return ClaudeFallbackSource();
 }
 
 SourceContext SourceFromWindow(HWND hwnd) {

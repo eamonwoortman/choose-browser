@@ -7,6 +7,7 @@
 constexpr unsigned long kIpcMagic = 0x43420001;
 constexpr size_t kIpcMaxBytes = 64 * 1024;
 constexpr unsigned kIpcFlagShift = 1;
+constexpr unsigned kIpcFlagAutomatic = 2;
 constexpr wchar_t kReceiverClass[] = L"ChooseBrowser.Receiver";
 
 enum class IpcCommand { Open, Settings };

@@ -25,6 +25,7 @@ add_library(ChooseBrowserCore STATIC
     src/settings.cpp
     src/registration.cpp
     src/source_app.cpp
+    src/launch_kind.cpp
     src/theme.cpp
     src/picker.cpp
 )

@@ -4,10 +4,12 @@
 #include <string>
 #include <vector>
 
+#include "launch_kind.h"
 #include "rules.h"
 
-// Source of a default-browser launch: our parent process and its foreground or first titled window.
-SourceContext SourceFromParentProcess();
+// Source of a default-browser launch: the live parent process and its foreground or first titled window, else
+// the CLAUDE_PID process when it is a live, older claude.exe. Does not close s.parent.
+SourceContext SourceFromLaunch(const LaunchSignals& s);
 
 // Source taken from a window (copied link, Ctrl-click). Uses the root window; the taskbar and our own
 // windows yield an unknown source.

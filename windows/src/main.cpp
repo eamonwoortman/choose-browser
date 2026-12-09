@@ -4,6 +4,7 @@
 #include <string>
 
 #include "app.h"
+#include "launch_kind.h"
 #include "registration.h"
 #include "settings.h"
 #include "source_app.h"
@@ -70,15 +71,13 @@ Command ParseCommandLine()
     return cmd;
 }
 
-bool ShiftHeld() { return (GetAsyncKeyState(VK_SHIFT) & 0x8000) != 0; }
-
-IpcMessage BuildOpenMessage(const std::wstring& url)
+IpcMessage BuildOpenMessage(const std::wstring& url, const LaunchSignals& signals)
 {
     IpcMessage m;
     m.command = IpcCommand::Open;
-    m.flags = ShiftHeld() ? kIpcFlagShift : 0;
+    m.flags = LaunchFlags(signals);
     m.url = url;
-    SourceContext source = SourceFromParentProcess();
+    SourceContext source = SourceFromLaunch(signals);
     m.sourceExe = std::move(source.exe);
     m.sourceTitle = std::move(source.title);
     return m;
@@ -110,13 +109,19 @@ int RunOneShot(HINSTANCE instance, IpcMessage message)
 
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int)
 {
+    LaunchSignals signals = SampleLaunchSignals();
     Command cmd = ParseCommandLine();
+    if (cmd.mode != Mode::Open) CloseLaunchSignals(signals);
     if (cmd.mode == Mode::Unregister) return Unregister();
 
     IpcMessage link;
     if (cmd.mode == Mode::Open) {
-        if (!ParseWebUrl(cmd.url)) return 0;  // dropped silently
-        link = BuildOpenMessage(cmd.url);
+        if (!ParseWebUrl(cmd.url)) {
+            CloseLaunchSignals(signals);
+            return 0;  // dropped silently
+        }
+        link = BuildOpenMessage(cmd.url, signals);
+        CloseLaunchSignals(signals);
     }
 
     HANDLE mutex = CreateMutexW(nullptr, FALSE, kInstanceMutex);
