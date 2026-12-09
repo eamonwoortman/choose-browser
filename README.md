@@ -83,6 +83,19 @@ If you move the exe, start it once from the new location and it updates its regi
 - Click the tray icon for **Settings**; right-click it for the shortcuts, **Choose Browser for Copied Link…** and **Quit**. The Profiles tab hides profiles from the picker.
 - Starting `ChooseBrowser.exe` again while it runs opens Settings in the running copy.
 
+## Automatic links
+
+Rules are checked first, as for any link. An unmatched link that an app opens without a click waits in a popup at the bottom right of the primary screen instead of the picker. The popup shows the app and URL, with **Open in** your remembered choice (or **Discard** when that is remembered), **Other…** (the full picker, opened at the popup), **Discard** and ✕ to dismiss. It never takes focus and stays until you act on it. Up to three show at once; more wait their turn. A failed automatic launch is recorded in History instead of a message box.
+
+A link counts as automatic when any of these holds:
+
+- It comes from a Claude Code shell (`CLAUDECODE` or `CLAUDE_CODE_ENTRYPOINT` is set).
+- The app that opened it had already exited.
+- That app wasn't allowed to bring a window to the front.
+- You have been idle at least the Windows foreground-lock timeout.
+
+Shift is ignored for automatic links. To get the cursor picker for an app anyway, add its exe name (such as `OktaVerify.exe`) to **Always use the cursor picker for links from** on the General tab, comma-separated, or use **Pick…** to choose from running apps.
+
 ## Redirect rules
 
 The Rules tab sends matching links straight to a browser profile (or discards them) without showing the picker. Rules are checked in list order and the first match wins. A matching rule does not change your remembered choice.
@@ -93,7 +106,9 @@ A rule can combine these conditions, and all enabled ones must match:
 - **Source app**: the program that opened the link, such as `slack.exe`.
 - **Window title**: a substring of the opening app's window title, such as a Slack workspace name.
 
-If a rule's target is missing or hidden, the picker is shown and the rule is flagged in Settings. The **Last link** line on the Rules tab shows the app and title detected for the most recent link, to help you write app and title rules. It is kept in memory only.
+If a rule's target is missing or hidden, the picker is shown (automatic links get the popup) and the rule is flagged in Settings.
+
+The **History** tab lists the last 15 links with time, app, window title, host (hover for the full URL), how it was opened (Clicked or Automatic) and the result. Select a link and click **Add rule…** (or double-click it) to see the Always options for that link and open the rule editor, so similar links go elsewhere in future. It never reopens the past link. History is kept in memory only.
 
 ## Always sub menus
 
@@ -123,7 +138,7 @@ Select **Enable Ctrl-Click** on the General tab, then hold **Ctrl** and left-cli
 
 ## Privacy
 
-Choose Browser reads profile names from the user-data folders of Chrome, Edge, Brave, Vivaldi, Chromium and the Chrome channels, Firefox's `profiles.ini`, and the `StartMenuInternet` registry keys to find other installed browsers, and stores its settings and your last choice in `%APPDATA%\Choose Browser\settings.json`. It keeps no link history and sends no telemetry. It never writes the link's source app or title to disk. The Ctrl-click mouse hook looks at a click only to decide whether it landed on a link.
+Choose Browser reads profile names from the user-data folders of Chrome, Edge, Brave, Vivaldi, Chromium and the Chrome channels, Firefox's `profiles.ini`, and the `StartMenuInternet` registry keys to find other installed browsers, and stores its settings and your last choice in `%APPDATA%\Choose Browser\settings.json`. It sends no telemetry. The History tab keeps the last 15 links in memory only, and the link's source app and title are never written to disk. The Ctrl-click mouse hook looks at a click only to decide whether it landed on a link.
 
 ## Limitations
 
