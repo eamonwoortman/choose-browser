@@ -25,6 +25,8 @@ constexpr UINT WM_APP_DRAIN = WM_APP + 3;  // WM_APP + 2 is the tray's
 constexpr wchar_t kHiddenClass[] = L"ChooseBrowser.Hidden";
 constexpr wchar_t kNoBrowserText[] =
     L"No supported browser found. Install Google Chrome, Microsoft Edge or Firefox to open this link.";
+constexpr wchar_t kNoBrowserBoxTitle[] = L"No supported browser found";
+constexpr wchar_t kNoBrowserBoxText[] = L"Install Google Chrome, Microsoft Edge or Firefox to open this link.";
 
 struct Pending {
     IpcMessage message;
@@ -43,8 +45,7 @@ struct ActiveLink {
 
 struct PickerRequest {
     uint64_t id = 0;
-    std::optional<POINT> anchor;  // the popup's corner for Other…; empty: the link's cursor point
-    bool fromPopup = false;
+    bool fromPopup = false;  // Other…: opens at the popup's corner instead of the link's cursor point
 };
 
 HINSTANCE g_instance = nullptr;
@@ -140,7 +141,7 @@ void PopupFailed(ActiveLink& link)
         Complete(link.id, L"No browser");
         return;
     }
-    g_pickerQueue.push_back({link.id, std::nullopt, false});
+    g_pickerQueue.push_back({link.id, false});
     PostMessageW(g_hidden, WM_APP_DRAIN, 0, 0);
 }
 
@@ -228,13 +229,15 @@ void RunPicker()
 
     std::vector<Destination> dests = DiscoverDestinations();
     if (dests.empty()) {
-        if (!IsAutomatic(link)) AppShowMessage(L"No supported browser found", kNoBrowserText);
+        if (!IsAutomatic(link)) AppShowMessage(kNoBrowserBoxTitle, kNoBrowserBoxText);
         Complete(request.id, L"No browser");
         return;
     }
 
+    // Read at run time: the popup may have moved down since Other… was clicked.
+    const std::optional<POINT> anchor = request.fromPopup ? PopupAnchor(request.id) : std::nullopt;
     POINT pt{};
-    if (request.anchor) pt = *request.anchor;
+    if (anchor) pt = *anchor;
     else if (link.pt) pt = *link.pt;
     else GetCursorPos(&pt);
 
@@ -286,7 +289,7 @@ void ProcessLink(Pending item)
             link.noBrowser = true;
             if (!ShowOrQueuePopup(link)) Complete(id, L"No browser");
         } else {
-            AppShowMessage(L"No supported browser found", kNoBrowserText);
+            AppShowMessage(kNoBrowserBoxTitle, kNoBrowserBoxText);
             Complete(id, L"No browser");
         }
         return;
@@ -313,7 +316,7 @@ void ProcessLink(Pending item)
             BuildPickerModel(url->host, dests, g_settings.hiddenProfiles, g_settings.lastChoice), dests, m.sourceExe);
         if (ShowOrQueuePopup(link)) return;
     }
-    g_pickerQueue.push_back({id, std::nullopt, false});
+    g_pickerQueue.push_back({id, false});
 }
 
 // Takes links off the input queue, unless a menu is tracking.
@@ -383,7 +386,7 @@ void OnPopupAction(uint64_t id, PopupAction action)
     if (link.pickerPending) return;
     link.pickerPending = true;
     PopupSetBusy(id, true);
-    g_pickerQueue.push_back({id, PopupAnchor(id), true});
+    g_pickerQueue.push_back({id, true});
     PostMessageW(g_hidden, WM_APP_DRAIN, 0, 0);
 }
 
