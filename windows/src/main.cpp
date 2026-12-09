@@ -142,6 +142,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int)
 
     AppOptions options;
     options.background = cmd.mode == Mode::Background;
+    options.automaticLink = cmd.mode == Mode::Open && (link.flags & kIpcFlagAutomatic);
     if (!AppInit(instance, options)) {
         if (mutex) CloseHandle(mutex);
         return 1;

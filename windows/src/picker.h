@@ -1,6 +1,7 @@
 #pragma once
 #include <windows.h>
 
+#include <functional>
 #include <optional>
 #include <vector>
 
@@ -8,7 +9,7 @@
 #include "browsers.h"
 #include "picker_model.h"
 
-enum class PickerOutcome { Destination, Discard, Dismissed };
+enum class PickerOutcome { Destination, Discard, Dismissed, NoForeground };
 
 struct PickerResult {
     PickerOutcome outcome = PickerOutcome::Dismissed;
@@ -18,8 +19,11 @@ struct PickerResult {
 
 // Renders the model into a popup menu at pt (screen coordinates) and runs it (spec 7.2).
 // owner must be a real top-level window whose WndProc forwards WM_MENUCHAR to HandlePickerMenuChar.
+// requireForeground: when SetForegroundWindow(owner) fails, returns NoForeground before creating anything;
+// otherwise onForeground runs once foreground is held, before the menu opens.
 PickerResult ShowPicker(HWND owner, const std::vector<PickerRow>& model, const std::vector<Destination>& destinations,
-                        const std::vector<AlwaysOption>& options, POINT pt);
+                        const std::vector<AlwaysOption>& options, POINT pt, bool requireForeground = false,
+                        const std::function<void()>& onForeground = nullptr);
 
 // WM_MENUCHAR handler: digits 1-9 execute the row carrying that key. Returns the value for the WndProc to return.
 LRESULT HandlePickerMenuChar(WPARAM wParam, LPARAM lParam);

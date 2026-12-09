@@ -470,9 +470,17 @@ void AddRow(HMENU menu, const PickerRow& row, const std::vector<Destination>& de
 }  // namespace
 
 PickerResult ShowPicker(HWND owner, const std::vector<PickerRow>& model, const std::vector<Destination>& destinations,
-                        const std::vector<AlwaysOption>& options, POINT pt)
+                        const std::vector<AlwaysOption>& options, POINT pt, bool requireForeground,
+                        const std::function<void()>& onForeground)
 {
     PickerResult result;
+    if (requireForeground) {
+        if (!SetForegroundWindow(owner)) {
+            result.outcome = PickerOutcome::NoForeground;
+            return result;
+        }
+        if (onForeground) onForeground();
+    }
     EnableDarkMenus();
 
     HMENU menu = CreatePopupMenu();

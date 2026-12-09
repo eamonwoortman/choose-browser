@@ -240,20 +240,6 @@ std::vector<TargetChoice> BuildTargetChoices(const std::wstring& current)
     return out;
 }
 
-void RefreshLastLink()
-{
-    if (!g_rules) return;
-    const LastLink& last = AppLastLink();
-    std::wstring text = L"Last link: ";
-    if (!last.valid) {
-        text += L"none since Choose Browser started.";
-    } else {
-        text += last.host + L" from " + (last.exe.empty() ? L"unknown app" : last.exe);
-        if (!last.title.empty()) text += L" — \"" + last.title + L"\"";
-    }
-    SetDlgItemTextW(g_rules, IDC_RULES_LASTLINK, text.c_str());
-}
-
 int SelectedRule()
 {
     return ListView_GetNextItem(GetDlgItem(g_rules, IDC_RULES), -1, LVNI_SELECTED);
@@ -375,7 +361,7 @@ void Revalidate(HWND hwnd, const EditorState& state)
 void PickRunningApp(HWND hwnd)
 {
     const std::vector<std::wstring> names = RunningAppExeNames();
-    if (names.empty()) return;
+    if (names.empty() || !AppBeginMenu()) return;
     HMENU menu = CreatePopupMenu();
     for (size_t i = 0; i < names.size() && i < 200; ++i) {
         std::wstring text;
@@ -389,6 +375,7 @@ void PickRunningApp(HWND hwnd)
     GetWindowRect(GetDlgItem(hwnd, IDC_RE_PICK), &rc);
     const int cmd = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_LEFTALIGN | TPM_TOPALIGN, rc.left, rc.bottom, 0, hwnd, nullptr);
     DestroyMenu(menu);
+    AppEndMenu();
     if (cmd > 0 && static_cast<size_t>(cmd) <= names.size())
         SetDlgItemTextW(hwnd, IDC_RE_APP, names[static_cast<size_t>(cmd) - 1].c_str());
 }
@@ -563,10 +550,7 @@ void ShowPage(int index)
     ShowWindow(g_rules, index == 2 ? SW_SHOW : SW_HIDE);
     if (index == 0) RefreshGeneral();
     else if (index == 1) PopulateProfiles();
-    else {
-        RefreshLastLink();
-        PopulateRules(SelectedRule());
-    }
+    else PopulateRules(SelectedRule());
 }
 
 void InitWindow(HWND hwnd)
@@ -617,10 +601,7 @@ INT_PTR CALLBACK MainProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
         return TRUE;
     }
     case WM_ACTIVATE:
-        if (LOWORD(wParam) != WA_INACTIVE) {
-            RefreshGeneral();
-            RefreshLastLink();
-        }
+        if (LOWORD(wParam) != WA_INACTIVE) RefreshGeneral();
         return TRUE;
     case WM_SETTINGCHANGE:
         ApplyDarkTitleBar(hwnd);
@@ -672,6 +653,8 @@ void SettingsWindowRulesChanged()
 {
     if (g_main && g_rules) PopulateRules(-1);
 }
+
+void HistoryChanged() {}
 
 void CloseSettingsWindow()
 {

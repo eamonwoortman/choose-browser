@@ -107,9 +107,13 @@ void ChooseForCopiedLink(HWND foreground)
 
 void ShowMenu(HWND hwnd, POINT pt, HWND foreground)
 {
+    if (!AppBeginMenu()) return;
     EnableDarkMenus();
     HMENU menu = CreatePopupMenu();
-    if (!menu) return;
+    if (!menu) {
+        AppEndMenu();
+        return;
+    }
     const bool ctrl = AppSettings().ctrlClick;
     AppendMenuW(menu, ctrl ? (MF_STRING | MF_GRAYED) : MF_STRING, kCmdInfo,
                 ctrl ? L"Ctrl-click a link to choose its browser" : L"Enable Ctrl-Click\u2026");
@@ -124,6 +128,7 @@ void ShowMenu(HWND hwnd, POINT pt, HWND foreground)
                                                         pt.y, hwnd, nullptr));
     PostMessageW(hwnd, WM_NULL, 0, 0);
     DestroyMenu(menu);
+    AppEndMenu();
 
     switch (cmd) {
     case kCmdInfo:
