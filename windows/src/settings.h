@@ -1,5 +1,6 @@
 #pragma once
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "json.h"
@@ -12,6 +13,7 @@ struct Settings {
     bool didShowSetup = false;
     std::wstring lastChoice;
     std::vector<std::wstring> hiddenProfiles;
+    std::vector<std::wstring> pickerApps;
     bool ctrlClick = false;
     std::vector<Rule> rules;
 };
@@ -19,6 +21,8 @@ struct Settings {
 json::Value SettingsToJson(const Settings& s);
 // Lenient: wrong-typed or unknown fields are ignored and keep their defaults.
 Settings SettingsFromJson(const json::Value& root);
+
+bool IsPickerApp(const Settings& s, std::wstring_view exe);
 
 struct LoadResult {
     Settings settings;

@@ -93,6 +93,7 @@ json::Value SettingsToJson(const Settings& s)
     o.Set("didShowSetup", json::Value::Bool(s.didShowSetup));
     o.Set("lastChoice", json::Value::String(WideToUtf8(s.lastChoice)));
     o.Set("hiddenProfiles", StringArray(s.hiddenProfiles));
+    o.Set("pickerApps", StringArray(s.pickerApps));
     o.Set("ctrlClick", json::Value::Bool(s.ctrlClick));
     json::Value rules = json::Value::Array();
     for (const Rule& r : s.rules) rules.Push(RuleToJson(r));
@@ -113,10 +114,21 @@ Settings SettingsFromJson(const json::Value& root)
     if (const json::Value* v = root.Find("hiddenProfiles"); v && v->IsArray())
         for (const auto& it : v->items())
             if (it.IsString()) s.hiddenProfiles.push_back(Utf8ToWide(it.AsString()));
+    if (const json::Value* v = root.Find("pickerApps"); v && v->IsArray())
+        for (const auto& it : v->items())
+            if (it.IsString()) s.pickerApps.push_back(Utf8ToWide(it.AsString()));
     if (const json::Value* v = root.Find("rules"); v && v->IsArray())
         for (const auto& it : v->items())
             if (it.IsObject()) s.rules.push_back(RuleFromJson(it));
     return s;
+}
+
+bool IsPickerApp(const Settings& s, std::wstring_view exe)
+{
+    if (exe.empty()) return false;
+    for (const auto& app : s.pickerApps)
+        if (IEquals(app, exe)) return true;
+    return false;
 }
 
 std::wstring DefaultSettingsPath()
