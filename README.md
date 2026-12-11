@@ -1,6 +1,13 @@
 # Choose Browser
 
-**Pick where each link opens on your Mac.** Choose Browser is a native macOS menu bar app that sends links to a specific Google Chrome profile or to Firefox. Use it to open a Slack link in your work profile, a Twingate link in Firefox, or a personal link in your everyday profile.
+**Pick where each link opens.** Choose Browser sends each link to the browser or profile you choose. Use it to open a Slack link in your work profile, a Twingate link in Firefox, or a personal link in your everyday profile.
+
+It comes as two native apps:
+
+- **macOS 13 or later:** a menu bar app for Google Chrome profiles and Firefox, written in Swift. See [Choose Browser for macOS](#choose-browser-for-macos).
+- **Windows 10 or 11:** a tray app for Chrome, Edge, Firefox, Brave, Vivaldi, Opera, Chromium and other installed browsers, written in C++. It adds redirect rules, Always sub menus, a popup for automatic links and a link History. See [Choose Browser for Windows](#choose-browser-for-windows).
+
+# Choose Browser for macOS
 
 ## What it does
 
